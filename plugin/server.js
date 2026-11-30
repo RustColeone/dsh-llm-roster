@@ -41,6 +41,12 @@
 //                                     month, or has left, read with the spend key (else the API key): `ok`, `missing`,
 //                                     `rejected`, `error`
 //     GET  /api/llm-roster.live       ?provider=<route>&ref=<credential reference>: the models the provider lists
+//     POST /api/llm-roster.appearance { items: [{ preset?, presetName?, runtime?, provider?, model? } | { session }] } →
+//                                     { items: [appearance | null] }: who each agent is (plugin/appearance.js) and how it
+//                                     looks, with `faceUrl` and `artUrl` (relative to DSH's address); null: no one known
+//     GET  /api/llm-roster.appearance ?session=<id> | ?preset=&provider=&model=&runtime= → { appearance }
+//     GET  /api/llm-roster.cast       every character, her names, and her face and card at each tier (with addresses)
+//     POST /api/llm-roster.pin        { preset, character | null } → { pins }: the character a preset's agents show as
 //     GET  /api/llm-roster.stars      the summon's earned ✦: { balance, earned, last }
 //     POST /api/llm-roster.stars      { spend: n } (a summon) | { code: '<cheat code>' }
 import fs from 'node:fs'
@@ -51,6 +57,7 @@ import { Failures } from './failures.js'
 import { Stars } from './stars.js'
 import { Thumbs } from './thumbs.js'
 import { fetchPack, filesOf } from './packs.js'
+import { createAppearance } from './appearance.js'
 import { CHARACTERS, IGNORED, lineup, MODELS, RARITY, releasedInLineup, Roster, TIERS } from './roster.js'
 
 export const ROUTES = {
@@ -59,8 +66,15 @@ export const ROUTES = {
   park: '/api/llm-roster.park', unpark: '/api/llm-roster.unpark', route: '/api/llm-roster.route', image: '/api/llm-roster.image',
   rankings: '/api/llm-roster.rankings', check: '/api/llm-roster.check', balance: '/api/llm-roster.balance', usage: '/api/llm-roster.usage', stars: '/api/llm-roster.stars',
   live: '/api/llm-roster.live', released: '/api/llm-roster.released', packs: '/api/llm-roster.packs', failures: '/api/llm-roster.failures',
-  packImport: '/api/llm-roster.pack-import', packExport: '/api/llm-roster.pack-export'
+  packImport: '/api/llm-roster.pack-import', packExport: '/api/llm-roster.pack-export',
+  appearance: '/api/llm-roster.appearance', cast: '/api/llm-roster.cast', pin: '/api/llm-roster.pin'
 }
+/** A picture's address on DSH's API, relative to DSH's own (`thumb`: its thumbnail). */
+export const pictureUrl = (file, thumb = false) => file
+  ? `${ROUTES.image.slice(1)}?art=${encodeURIComponent(file)}${thumb ? '&size=thumb' : ''}`
+  : null
+/** An appearance as the routes give it: with its pictures' addresses. */
+export const addressed = found => found ? { ...found, faceUrl: pictureUrl(found.face, true), artUrl: pictureUrl(found.art) } : null
 const MAX_PACK = 128 * 1024 * 1024 // a pack's .zip, at most
 const AA_KEYS = ['ARTIFICIAL_ANALYSIS_API_KEY', 'AA_API_TOKEN']
 const CHECKED_FOR = 10 * 60 * 1000 // how long a key's check stands (a fresh one is asked for after a change)
@@ -82,8 +96,10 @@ export function spelled (model) {
 
 /** The plugin's state and work, without DSH: what the routes call (and the tests). `resolve(name)` reads a credential
  * reference (DSH's store, then the environment). */
-export function createRoster (folder, { aliases = {}, aaKeyEnv, resolve = async name => process.env[name], fetch, now = Date.now, random = Math.random, dshVersion = null, loadSharp } = {}) {
+export function createRoster (folder, { sessionFacts, aliases = {}, aaKeyEnv, resolve = async name => process.env[name], fetch, now = Date.now, random = Math.random, dshVersion = null, loadSharp } = {}) {
   const roster = new Roster(folder)
+  // who an agent is and how it looks, for anything that shows one (`sessionFacts`: what DSH records for a session)
+  const appearance = createAppearance(roster, { facts: sessionFacts })
   // why calls failed: model calls (watched by the plugin, `llm/stream`) and key checks, until they succeed again
   const failures = new Failures(folder, { now })
   // the summon's ✦ in its Earned mode: dropped now and then by a model call that works, spent on summons
@@ -195,6 +211,17 @@ export function createRoster (folder, { aliases = {}, aaKeyEnv, resolve = async 
     unpark: provider => ({ kept: roster.unpark(provider), parked: roster.data.parked }),
     route: (character, provider) => { roster.route(character, provider); return { routes: roster.data.routes } },
     image: query => roster.image(query),
+    appearance,
+    /** Who these agents are (facts, or `{ session }`), with their pictures' addresses. */
+    async looks (items) {
+      if (!Array.isArray(items)) throw new RangeError('items is a list of facts ({ preset, provider, model }) or { session }')
+      return Promise.all(items.slice(0, 200).map(async item => addressed(item && typeof item.session === 'string'
+        ? await appearance.session(item.session)
+        : appearance.of(item))))
+    },
+    cast: () => appearance.cast().map(found => ({ ...found,
+      faceUrls: Object.fromEntries(Object.entries(found.faces).map(([tier, file]) => [tier, pictureUrl(file, true)])),
+      artUrls: Object.fromEntries(Object.entries(found.art).map(([tier, file]) => [tier, pictureUrl(file, true)])) })),
     failures,
     stars,
     thumbs,
@@ -301,6 +328,9 @@ export function createRoster (folder, { aliases = {}, aaKeyEnv, resolve = async 
   }
 }
 
+/** The routes whose changes change how the characters look. */
+const LOOKS = new Set([ROUTES.pick, ROUTES.upload, ROUTES.forget, ROUTES.packs, ROUTES.packImport])
+
 /** The routes, on DSH's API (`connection.fetch`, which signs people in and lets only its owner through). */
 export function serve (connection, work) {
   const failed = error => answer({ error: String(error?.message ?? error) }, error instanceof RangeError ? 400 : 502)
@@ -308,7 +338,10 @@ export function serve (connection, work) {
     fetch: async request => {
       try {
         const url = new URL(request.url, 'http://localhost')
-        return await handle(request, url.searchParams)
+        const response = await handle(request, url.searchParams)
+        // a change to how the characters look: what shows agents is told (appearance.subscribe)
+        if (request.method === 'POST' && LOOKS.has(where) && response.ok) work.appearance?.changed()
+        return response
       } catch (error) { return failed(error) }
     } })
   const json = async request => {
@@ -317,6 +350,17 @@ export function serve (connection, work) {
   const provider = query => String(query.get('provider') ?? '')
 
   route(ROUTES.state, ['GET'], () => answer(work.state()))
+  route(ROUTES.appearance, ['GET', 'POST'], async (request, query) => {
+    if (request.method === 'POST') return answer({ items: await work.looks((await json(request)).items) })
+    const session = query.get('session')
+    const facts = Object.fromEntries(['preset', 'presetName', 'runtime', 'provider', 'model'].map(key => [key, query.get(key) ?? undefined]))
+    return answer({ appearance: (await work.looks([session ? { session } : facts]))[0] })
+  })
+  route(ROUTES.cast, ['GET'], () => answer({ cast: work.cast() }))
+  route(ROUTES.pin, ['POST'], async request => {
+    const body = await json(request)
+    return answer(work.appearance.pin(String(body.preset ?? ''), body.character ?? null))
+  })
   route(ROUTES.resolve, ['POST'], async request => answer({ models: work.resolve((await json(request)).models) }))
   route(ROUTES.pick, ['POST'], async request => {
     const body = await json(request)

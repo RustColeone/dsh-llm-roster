@@ -4,7 +4,9 @@ English · [简体中文](README.zh-CN.md)
 
 A gacha-style character roster for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). Your
 models become characters: an avatar sits just left of the composer's model picker, and a click opens the roster, where
-picking a card switches the session to that model.
+picking a card switches the session to that model. Every agent gets a face too, wherever it shows: DSH's sessions,
+Claude Code, Codex and the other runtimes other plugins bring in, other plugins' bots, and dsh-go
+([below](#a-face-for-every-agent)).
 
 DSH runs one agent on one model at a time, so there are no teams here. Picking a card does exactly what DSH's own
 model picker does. The two share one model directory, so they always agree, and reasoning effort stays in DSH's picker.
@@ -450,6 +452,69 @@ keep a copy of your changes, or send them as a pull request.
 
 Models & keys, Rankings and Art packs are also on DSH's Plugins page, under **dsh-llm-roster**.
 
+## A face for every agent
+
+The avatar beside the model picker is the model's face. The roster also gives a face to whoever is talking in each
+session: DSH's own agents, Claude Code, Codex and other external runtimes brought in by other plugins, other plugins'
+bots, and subagents. It gives the face everywhere they show:
+
+- **DSH's session rows**: a small face before each session's title, and the face with the character's name and tier in
+  the row's hover card.
+- **The chat header**: a chip with the face and name. A click shows how the roster knew who it is, and lets you show
+  that agent preset as another character.
+- **dsh-go**, the Android app (below).
+- **Other plugins**, through one service and one route (below).
+
+No plugin has to tell the roster anything. Who is talking is worked out from what DSH itself records for every
+session, in this order:
+
+1. **Your pin**: the character you chose for that agent preset (from the chat header, or in dsh-go).
+2. **The brand words of its agent preset or runtime**: `claude-code`, `Codex`, `antigravity`, `gemini-cli`, `trae` and
+   each character's own name, as whole words (`brands` in [`plugin/models.json`](plugin/models.json)). An external
+   runtime's catalog often names its models by short aliases (`opus`, `sonnet`); the preset still says who it is.
+3. **Its model**, as the roster's cards know it: the lineup, `models`, the id's family, the provider's own models.
+4. **The brand words of its provider route**: `codex` or `claude` subscription routes serving a model whose id says
+   nothing.
+
+The tier is the model's, from the lineup or the words in its id. When nothing names a character, the roster adds no
+face, and DSH's own look stays. A model's own picture, chosen on its card, is the face wherever that model is the one
+talking.
+
+A new runtime or plugin needs no code: if its preset or route is named for a brand, it already has a face. If it isn't,
+pin it once, or add its word to `brands`.
+
+### For other plugins
+
+One neutral service, `agentAppearance` (version 1), for a plugin that shows agents of its own (the dsh-hub's bots, say).
+Read it with `ctx.get('agentAppearance')`, or use it in a child plugin, `ctx.inject(['agentAppearance'], …)`, which runs
+only while the roster is there. Without the roster, the plugin keeps its own look.
+
+| Member | |
+| --- | --- |
+| `of({preset, presetName, runtime, provider, model})` | who these facts are: `{character, tier, rarity, by, name, names, tierName, tierNames, face, art, pack, facts}`, or `null` |
+| `session(sessionId)` | the same, from what DSH records for a session |
+| `cast()` | every character, with her names and her face and card at each tier, for a picker |
+| `picture(file)` | `{file, type}`: a face or card on disk, for a plugin that serves pictures to its own users |
+| `pins()` / `pin(preset, character \| null)` | the characters you chose for presets |
+| `subscribe(listener)` | told when appearances may have changed (a pin, the pack in use, a picture chosen); returns the way to stop |
+
+Over HTTP (DSH's sign-in, owner only), the same: `POST /api/llm-roster.appearance`, `GET /api/llm-roster.cast` and
+`POST /api/llm-roster.pin`, in the table below.
+
+### In dsh-go
+
+[dsh-go](https://github.com/ccch1mneyyy/dsh-go) draws its own screens, so the roster gives it native parts through its
+plugin kit, on a host that has its bridge (`dsh-go-bridge`):
+
+- **A strip above the composer**: who is talking in this chat (`Claude · SSR`). It follows the chat's model and preset,
+  and your pins. A chat of no known character shows no strip.
+- **A "Who's talking" panel**, in the chat's Plugins sheet and in Chat details › Plugins. It shows her face, name and
+  tier, what she thinks with, how the roster knew her, and the characters to show this chat's preset as.
+
+The roster's routes are also there for the app, with the same sign-in it already uses. This was tested against a real
+DSH with dsh-go's bridge, the way the app reaches it: the launch-token cookie, the bridge's contributions, the views
+checked with the app's own parser in English and Chinese, the stream's strip, and a pin through `invoke`.
+
 ## Settings
 
 In the profile's patch, `~/.dsh/profiles/web/cordis.patch.yml`:
@@ -470,7 +535,7 @@ The roster keeps its own files in `$DSH_HOME/llm-roster/` (`~/.dsh/llm-roster/`)
 
 | File | What it holds |
 | --- | --- |
-| `roster.json` | the art pack in use, the provider each character goes through, the providers you set aside with Ignore all (as they were in DSH's settings), the packs that came with the roster already added once, and the variable your Artificial Analysis key is in, if you named one |
+| `roster.json` | the characters you pinned agent presets to, the art pack in use, the provider each character goes through, the providers you set aside with Ignore all (as they were in DSH's settings), the packs that came with the roster already added once, and the variable your Artificial Analysis key is in, if you named one |
 | `packs/<name>/` | your art packs, each as its folder (`pack.json` and folders of pictures), as you got them: the ones that came with the roster, new empty ones, and the ones you imported or fetched |
 | `changes/<name>/` | your changes to a pack: the pictures you chose for models (a `pack.json` of `models`) and the ones you uploaded |
 | `aa.json` | the rankings, once fetched again |
@@ -492,6 +557,8 @@ its own album (the Earned ✦ are DSH's, in `stars.json`, so every browser share
 | [`plugin/stars.js`](plugin/stars.js) | The summon's Earned ✦: dropped by model calls that work, spent on summons, added by cheat codes. |
 | [`plugin/thumbs.js`](plugin/thumbs.js) | The pictures' thumbnails, made with @napi-rs/image (when it is installed) and kept in DSH's home. |
 | [`plugin/failures.js`](plugin/failures.js) | Why calls failed lately: kept by provider and model, counted, let go when a call succeeds again. |
+| [`plugin/appearance.js`](plugin/appearance.js) | Who an agent is from the facts DSH records for it (pin, preset brand, model, route) and how it looks, for every place that shows one. |
+| [`plugin/dsh-go.js`](plugin/dsh-go.js) | dsh-go's native strip and panel, through its bridge's `dshGo` service. |
 | [`plugin/server.js`](plugin/server.js) | The routes, below. |
 | [`plugin/roster.js`](plugin/roster.js) | Which character and tier each model is, the lineup, the picture and avatar each one wears, the pack in use, set-aside providers, and the provider each character goes through. |
 | [`plugin/models.json`](plugin/models.json) | Who each model is: each character's ids, providers and home provider, the lineup by tier, more models by pattern, the ones left out until chosen, the words that tell a tier, and the release dates of lineup models no list has. |
@@ -534,12 +601,18 @@ The routes are on DSH's API, behind its sign-in and for its owner only:
 | `GET /api/llm-roster.balance` | `?provider=<route>&ref=<credential reference>` |
 | `GET /api/llm-roster.usage` | `?provider=<route>&ref=<credential reference>&fresh=1`: what the account spent this month, or has left, read with the spend key, else the API key (`ok` with `spent` and/or `credit` and the `key` read with, `missing`, `rejected`, `error`, `untested`) |
 | `GET /api/llm-roster.live` | `?provider=<route>&ref=<credential reference>` |
+| `POST /api/llm-roster.appearance` | `{items: [{preset?, presetName?, runtime?, provider?, model?} \| {session}]}` → `{items: [appearance \| null]}`, each with `faceUrl` and `artUrl` (relative to DSH's address) |
+| `GET /api/llm-roster.appearance` | `?session=<id>`, or `?preset=&provider=&model=&runtime=` → `{appearance}` |
+| `GET /api/llm-roster.cast` | every character, her names, and her face and card at each tier, with their addresses |
+| `POST /api/llm-roster.pin` | `{preset, character \| null}` → `{pins}`: the character a preset's agents show as |
 
 ## Development
 
 ```sh
 npm install                                           # @napi-rs/image, for the thumbnails (optional: their tests are skipped without it)
 npm test                                              # node --test: the server half, art packs and the summon odds, no DSH or network needed
+DSH_GO_KIT=~/dsh-go/sdk/plugin-kit npm test           # also the dsh-go part in dsh-go's own test host (skipped without it)
+node ~/dsh-go/sdk/plugin-kit/bin/check.mjs . --load    # dsh-go's checker: the manifest, the views in English and Chinese
 python3 tools/import-art.py ~/Projects/DiscordStudyBot  # art/ again from a ChimeraArchiveHarness checkout
 python3 tools/draw-art.py --dry-run                   # the other characters' tiers: what it would draw
 python3 tools/draw-art.py --env-file .env             # draw what is missing (OPENAI_API_KEY; needs openai, pillow, pyyaml)

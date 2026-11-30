@@ -82,7 +82,7 @@ describe('a pack: every picture by its file', () => {
     // its files as pack.json names them, else the bundled ones
     assert.deepEqual([look.tierArt('claude', 'high'), look.tierFace('claude', 'high'), look.tierArt('claude', 'middle')],
       ['claude/knight.png', 'claude/knight-face.png', 'claude/middle.webp'])
-    assert.match(look.file('claude/knight.png'), /packs\/knights\/claude\/knight\.png$/)
+    assert.match(look.file('claude/knight.png'), /packs[\\/]knights[\\/]claude[\\/]knight\.png$/)
     assert.equal(look.file('claude/middle.webp'), path.join(ART, 'claude', 'middle.webp'))
     assert.equal(look.modelArt(['claude-opus-5-5']), 'claude/opus.png')
     // every picture of DeepSeek's to choose from: her tiers' first, then the ten
@@ -219,7 +219,7 @@ describe('the packs that come with the roster', () => {
     assert.deepEqual(listed.included.map(pack => [pack.file, pack.added, pack.names['zh-cn']]), [['academy', true, '学园'], ['original', true, '原版']])
     // every character, chibi to university student
     const look = work.roster.look()
-    for (const character of CHARACTERS) for (const tier of TIERS) assert.match(look.file(look.tierArt(character, tier)), /packs\/academy\//, `${character} ${tier}`)
+    for (const character of CHARACTERS) for (const tier of TIERS) assert.match(look.file(look.tierArt(character, tier)), /packs[\\/]academy[\\/]/, `${character} ${tier}`)
     work.removePack('original')
     assert.deepEqual([createRoster(folder).packs().active, createRoster(folder).packs().packs.map(pack => pack.id)], ['academy', ['academy']])
     assert.equal(work.addPack('original').id, 'original')
@@ -236,8 +236,8 @@ describe('the packs that come with the roster', () => {
       for (const mood of ['happy', 'calm', 'worried', 'sad']) assert.ok(look.choices(character, 'face').includes(`${character}/face-${mood}.webp`), `${character} ${mood}`)
       assert.deepEqual(look.labels()[`${character}/face-sad.webp`], { name: 'Sad', names: { 'zh-cn': '悲伤' } }, character)
       assert.deepEqual([look.tierFace(character, 'chibi'), look.tierFace(character, 'high')], [`${character}/face-chibi.webp`, `${character}/face.webp`])
-      for (const tier of TIERS) assert.match(look.file(look.tierArt(character, tier)), /packs\/original\//, `${character} ${tier}`)
-      assert.match(look.file(`${character}/face.webp`), /packs\/original\//, character)
+      for (const tier of TIERS) assert.match(look.file(look.tierArt(character, tier)), /packs[\\/]original[\\/]/, `${character} ${tier}`)
+      assert.match(look.file(`${character}/face.webp`), /packs[\\/]original[\\/]/, character)
     }
     assert.deepEqual(look.labels()['claude/festival.webp'], { name: 'Summer festival', names: { 'zh-cn': '夏日祭' }, stars: 5 }) // (★5 as an outfit)
     assert.deepEqual(look.labels()['claude/cafe.webp'], { name: 'Café', names: { 'zh-cn': '咖啡厅' } })

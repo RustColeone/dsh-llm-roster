@@ -24,6 +24,7 @@ export const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'w
 export const MAX_UPLOAD = 4 * 1024 * 1024
 export const REF = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/ // a credential reference (an environment variable's name)
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/ // a DSH provider route
+const PRESET = /^[^\s/]{1,128}$/ // an agent preset's id
 
 /** The part of a model id that names the model: lowercase, without a `vendor/` prefix (OpenRouter's). */
 export const bare = model => String(model ?? '').toLowerCase().split('/').pop().trim()
@@ -100,7 +101,7 @@ export class Roster {
     this.folder = folder
     this.packs = packs
     this.file = path.join(folder, 'roster.json')
-    this.data = { version: 3, parked: {}, routes: {}, settings: {} }
+    this.data = { version: 3, parked: {}, routes: {}, pins: {}, settings: {} }
     this.before = null // the picks and uploads of a roster before 0.5.2, to bring into the pack in use (`migrate`)
     try {
       const read = JSON.parse(fs.readFileSync(this.file, 'utf8'))
@@ -109,6 +110,8 @@ export class Roster {
           .filter(([, about]) => about && typeof about.ns === 'string' && Array.isArray(about.path)))
         this.data.routes = Object.fromEntries(Object.entries(read.routes ?? {})
           .filter(([character, provider]) => CHARACTERS.includes(character) && PROVIDER.test(String(provider))))
+        this.data.pins = Object.fromEntries(Object.entries(read.pins ?? {})
+          .filter(([preset, character]) => PRESET.test(preset) && CHARACTERS.includes(character)))
         if (typeof read.settings?.aaKeyEnv === 'string' && REF.test(read.settings.aaKeyEnv)) {
           this.data.settings.aaKeyEnv = read.settings.aaKeyEnv
         }
@@ -245,6 +248,18 @@ export class Roster {
     else throw new RangeError(`no such pack: ${id}`)
     this.save()
     return this.look(true)
+  }
+
+  /** The characters you chose for agent presets: preset → character. */
+  pins () { return this.data.pins }
+
+  /** Show the agents of a preset as a character (null: as their facts say, again). */
+  pin (preset, character) {
+    if (typeof preset !== 'string' || !PRESET.test(preset)) throw new RangeError('not an agent preset')
+    if (character === null || character === undefined || character === '') delete this.data.pins[preset]
+    else if (CHARACTERS.includes(character)) this.data.pins[preset] = character
+    else throw new RangeError(`no such character: ${character}`)
+    this.save()
   }
 
   /** The provider a character's lineup goes through: her own (`provider` null, or her home), OpenRouter, or an

@@ -505,5 +505,5 @@ test('DSH\'s home, as dsh-home-paths resolves it', () => {
   assert.equal(dshHome({}), path.join(os.homedir(), '.dsh'))
   assert.equal(dshHome({ DSH_HOME: '  ' }), path.join(os.homedir(), '.dsh'))
   assert.equal(dshHome({ DSH_HOME: '~/elsewhere' }), path.join(os.homedir(), 'elsewhere'))
-  assert.equal(dshHome({ DSH_HOME: '/srv/dsh/' }), '/srv/dsh')
+  assert.equal(dshHome({ DSH_HOME: '/srv/dsh/' }), path.resolve('/srv/dsh'))
 })

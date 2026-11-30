@@ -1,7 +1,7 @@
 {
   "name": "dsh-llm-roster",
-  "version": "0.5.8",
-  "description": "A gacha-style character roster for DeepSeek Harness: an avatar beside the model picker, and a roster of your models as characters, with their art, Artificial Analysis rankings, keys, balance and which models are in use.",
+  "version": "0.6.0",
+  "description": "A gacha-style character roster for DeepSeek Harness: an avatar beside the model picker, a face for every agent (DSH's sessions, external runtimes, other plugins' bots, dsh-go), and a roster of your models as characters, with their art, Artificial Analysis rankings, keys, balance and which models are in use.",
   "type": "module",
   "license": "MIT AND CC-BY-NC-SA-4.0",
   "author": "RustColeone",
@@ -45,6 +45,38 @@
     },
     "client": {
       "platform": "web"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "en": "Roster",
+      "zh": "角色库"
+    },
+    "icon": "featured",
+    "contributes": {
+      "composer.strip": [
+        {
+          "id": "speaker",
+          "icon": "featured",
+          "panel": "who"
+        }
+      ],
+      "panels": [
+        {
+          "id": "who",
+          "title": {
+            "en": "Who's talking",
+            "zh": "谁在说话"
+          },
+          "icon": "featured",
+          "placement": [
+            "chat.panel",
+            "session.tab"
+          ],
+          "presentation": "sheet"
+        }
+      ]
     }
   }
 }
