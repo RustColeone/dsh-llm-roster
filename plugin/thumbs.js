@@ -31,13 +31,13 @@ export class Thumbs {
     this.warming = false
   }
 
-  /** The thumbnail's file for a picture's (`file`), `width` wide: made now if need be; null to serve the picture itself
-   * (no image library, a picture already small, an animated GIF, or one it cannot read). */
-  async of (file, width = WIDTH) {
-    if (!this.root || !file || /\.gif$/i.test(file) || this.whole.has(`${file}\n${width}`)) return null
+  /** The thumbnail's file for a picture's (`file`): made now if need be; null to serve the picture itself (no image
+   * library, a picture already small, an animated GIF, or one it cannot read). */
+  async of (file) {
+    if (!this.root || !file || /\.gif$/i.test(file) || this.whole.has(file)) return null
     let stat
     try { stat = fs.statSync(file) } catch { return null }
-    const name = crypto.createHash('sha1').update(`${path.resolve(file)}\n${stat.size}\n${stat.mtimeMs}\n${width}`).digest('hex')
+    const name = crypto.createHash('sha1').update(`${path.resolve(file)}\n${stat.size}\n${stat.mtimeMs}\n${WIDTH}`).digest('hex')
     const target = path.join(this.root, `${name}.webp`)
     if (fs.existsSync(target)) return target
     if (this.making.has(target)) return this.making.get(target)
@@ -46,8 +46,8 @@ export class Thumbs {
       if (!Transformer) return null
       const bytes = fs.readFileSync(file)
       const about = await new Transformer(bytes).metadata()
-      if (!about.width || about.width <= width) { this.whole.add(`${file}\n${width}`); return null }
-      const small = await new Transformer(bytes).resize(width).webp(QUALITY)
+      if (!about.width || about.width <= WIDTH) { this.whole.add(file); return null }
+      const small = await new Transformer(bytes).resize(WIDTH).webp(QUALITY)
       fs.mkdirSync(this.root, { recursive: true })
       const temporary = `${target}.${process.pid}.tmp`
       fs.writeFileSync(temporary, small)

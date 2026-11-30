@@ -55,6 +55,21 @@ describe('who a model is', () => {
     assert.equal(defaultArt('my-gateway', 'phi-5'), null) // nobody we draw
     assert.equal(defaultArt('zai', 'glm-5'), 'glm/middle')
   })
+  test('a plugin\'s own provider: its models by their id first, else by the brand its route names', () => {
+    // dsh-external-agents: Claude Code's aliases, Codex and Antigravity through their CLIs, Trae's models by their ids
+    assert.deepEqual(['opus', 'sonnet', 'haiku', 'default'].map(id => defaultArt('claude-code-cli', id)),
+      ['claude/high', 'claude/middle', 'claude/chibi', 'claude/middle'])
+    assert.equal(defaultArt('codex-cli', 'gpt-6.1-sol'), 'gpt/high')
+    assert.equal(defaultArt('agy-cli', 'gemini-pro-orchestrator-neon'), 'gemini/high')
+    assert.equal(defaultArt('trae-cli', 'DeepSeek-V4-Pro'), 'deepseek/high')
+    // dsh-plugin-subscriptions: its routes are the brands themselves; a model the id names wins over the route
+    assert.equal(defaultArt('codex', 'auto'), 'gpt/middle')
+    assert.equal(defaultArt('claude', 'claude-opus-5-5'), 'claude/high')
+    assert.equal(defaultArt('antigravity', 'claude-sonnet-5-5'), 'claude/middle')
+    assert.equal(defaultArt('copilot', 'auto'), null) // (a route that names no one, and a model that does not either)
+    // (and the brands only as a last word: the lookup tells a route's brand apart from a model's id)
+    assert.equal(characterOf('claude-code-cli', 'opus', { brands: false }), null)
+  })
   test('tier words match whole words', () => {
     assert.equal(tierOf('gemini-3.8-flash-lite'), 'chibi')
     assert.equal(tierOf('claude-opus-5-5'), 'high')

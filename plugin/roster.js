@@ -24,7 +24,6 @@ export const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'w
 export const MAX_UPLOAD = 4 * 1024 * 1024
 export const REF = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/ // a credential reference (an environment variable's name)
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/ // a DSH provider route
-const PRESET = /^[^\s/]{1,128}$/ // an agent preset's id
 
 /** The part of a model id that names the model: lowercase, without a `vendor/` prefix (OpenRouter's). */
 export const bare = model => String(model ?? '').toLowerCase().split('/').pop().trim()
@@ -32,8 +31,30 @@ export const bare = model => String(model ?? '').toLowerCase().split('/').pop().
  * a date or build stamp, without its family's name in front). */
 const namesOf = model => [...new Set([bare(model), ...formsOf(slug(model))])]
 
-/** The character a model is, from its id, else its provider; null when neither says. */
-export function characterOf (provider, model) {
+/** A text as its words, lowercase, each between spaces (`Claude-Code (external)` → ` claude code external `). */
+const spaced = text => ` ${String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `
+const BRANDS = CHARACTERS.flatMap(character => [character, ...(MODELS.characters[character].brands ?? [])]
+  .map(word => ({ character, word: spaced(word) })).filter(({ word }) => word.trim()))
+
+/** The character whose brand a text names, as whole words; the one named first in it wins. */
+export function brandOf (...texts) {
+  for (const text of texts) {
+    const words = spaced(text)
+    if (!words.trim()) continue
+    let best = null
+    for (const { character, word } of BRANDS) {
+      const at = words.indexOf(word)
+      if (at >= 0 && (!best || at < best.at || (at === best.at && word.length > best.length))) best = { character, at, length: word.length }
+    }
+    if (best) return best.character
+  }
+  return null
+}
+
+/** The character a model is, from its id, else its provider: one models.json lists for her, else (`brands`) one whose
+ * route names her brand, as a plugin's own provider does (dsh-external-agents' `claude-code-cli` serves `opus`, the
+ * subscriptions plugin's `codex` serves `auto`); null when none says. */
+export function characterOf (provider, model, { brands = true } = {}) {
   const id = bare(model)
   for (const [name, about] of Object.entries(MODELS.characters)) {
     if (about.match.some(pattern => new RegExp(pattern).test(id))) return name
@@ -41,7 +62,7 @@ export function characterOf (provider, model) {
   for (const [name, about] of Object.entries(MODELS.characters)) {
     if (about.providers.includes(String(provider))) return name
   }
-  return null
+  return brands ? brandOf(provider) : null
 }
 
 /** The tier a model is, from the words in its id. Words are matched whole, between dashes, dots or digits. */
@@ -63,14 +84,14 @@ const RELEASED = new Map(Object.entries(MODELS.released ?? {}).filter(([model]) 
 export const releasedInLineup = model => RELEASED.get(slug(model)) ?? RELEASED.get(undated(slug(model))) ?? null
 
 /** Who a model is, `character/tier`, or null for a model of no known character. */
-export function defaultArt (provider, model) {
+export function defaultArt (provider, model, { brands = true } = {}) {
   // (also as another provider lists it: Volcengine's `doubao-seed-2-0-lite-260215` is the lineup's `seed-2.0-lite`)
   const exact = MODELS.lineup[bare(model)] ?? formsOf(slug(model)).map(form => SLUGGED.get(form)).find(Boolean)
   if (exact) return exact
   // (a model outside the lineup that models.json names, by its id or a pattern: the first that fits)
   const named = Object.entries(MODELS.models ?? {}).find(([pattern]) => pattern !== '_' && fits(pattern, namesOf(model)))
   if (named) return named[1]
-  const character = characterOf(provider, model)
+  const character = characterOf(provider, model, { brands })
   return character ? `${character}/${tierOf(model)}` : null
 }
 
@@ -101,7 +122,7 @@ export class Roster {
     this.folder = folder
     this.packs = packs
     this.file = path.join(folder, 'roster.json')
-    this.data = { version: 3, parked: {}, routes: {}, pins: {}, settings: {} }
+    this.data = { version: 3, parked: {}, routes: {}, settings: {} }
     this.before = null // the picks and uploads of a roster before 0.5.2, to bring into the pack in use (`migrate`)
     try {
       const read = JSON.parse(fs.readFileSync(this.file, 'utf8'))
@@ -110,8 +131,6 @@ export class Roster {
           .filter(([, about]) => about && typeof about.ns === 'string' && Array.isArray(about.path)))
         this.data.routes = Object.fromEntries(Object.entries(read.routes ?? {})
           .filter(([character, provider]) => CHARACTERS.includes(character) && PROVIDER.test(String(provider))))
-        this.data.pins = Object.fromEntries(Object.entries(read.pins ?? {})
-          .filter(([preset, character]) => PRESET.test(preset) && CHARACTERS.includes(character)))
         if (typeof read.settings?.aaKeyEnv === 'string' && REF.test(read.settings.aaKeyEnv)) {
           this.data.settings.aaKeyEnv = read.settings.aaKeyEnv
         }
@@ -248,18 +267,6 @@ export class Roster {
     else throw new RangeError(`no such pack: ${id}`)
     this.save()
     return this.look(true)
-  }
-
-  /** The characters you chose for agent presets: preset → character. */
-  pins () { return this.data.pins }
-
-  /** Show the agents of a preset as a character (null: as their facts say, again). */
-  pin (preset, character) {
-    if (typeof preset !== 'string' || !PRESET.test(preset)) throw new RangeError('not an agent preset')
-    if (character === null || character === undefined || character === '') delete this.data.pins[preset]
-    else if (CHARACTERS.includes(character)) this.data.pins[preset] = character
-    else throw new RangeError(`no such character: ${character}`)
-    this.save()
   }
 
   /** The provider a character's lineup goes through: her own (`provider` null, or her home), OpenRouter, or an

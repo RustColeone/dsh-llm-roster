@@ -46,7 +46,6 @@
 //                                     looks, with `faceUrl` and `artUrl` (relative to DSH's address); null: no one known
 //     GET  /api/llm-roster.appearance ?session=<id> | ?preset=&provider=&model=&runtime= → { appearance }
 //     GET  /api/llm-roster.cast       every character, her names, and her face and card at each tier (with addresses)
-//     POST /api/llm-roster.pin        { preset, character | null } → { pins }: the character a preset's agents show as
 //     GET  /api/llm-roster.stars      the summon's earned ✦: { balance, earned, last }
 //     POST /api/llm-roster.stars      { spend: n } (a summon) | { code: '<cheat code>' }
 import fs from 'node:fs'
@@ -67,7 +66,7 @@ export const ROUTES = {
   rankings: '/api/llm-roster.rankings', check: '/api/llm-roster.check', balance: '/api/llm-roster.balance', usage: '/api/llm-roster.usage', stars: '/api/llm-roster.stars',
   live: '/api/llm-roster.live', released: '/api/llm-roster.released', packs: '/api/llm-roster.packs', failures: '/api/llm-roster.failures',
   packImport: '/api/llm-roster.pack-import', packExport: '/api/llm-roster.pack-export',
-  appearance: '/api/llm-roster.appearance', cast: '/api/llm-roster.cast', pin: '/api/llm-roster.pin'
+  appearance: '/api/llm-roster.appearance', cast: '/api/llm-roster.cast'
 }
 /** A picture's address on DSH's API, relative to DSH's own (`thumb`: its thumbnail). */
 export const pictureUrl = (file, thumb = false) => file
@@ -357,10 +356,6 @@ export function serve (connection, work) {
     return answer({ appearance: (await work.looks([session ? { session } : facts]))[0] })
   })
   route(ROUTES.cast, ['GET'], () => answer({ cast: work.cast() }))
-  route(ROUTES.pin, ['POST'], async request => {
-    const body = await json(request)
-    return answer(work.appearance.pin(String(body.preset ?? ''), body.character ?? null))
-  })
   route(ROUTES.resolve, ['POST'], async request => answer({ models: work.resolve((await json(request)).models) }))
   route(ROUTES.pick, ['POST'], async request => {
     const body = await json(request)

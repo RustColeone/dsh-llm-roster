@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的抽卡式角色名册。你的模型会变成角色：一个头像位于输入框模型选择器的左侧，点击它会打开名册，选择一张卡即可把会话切换到该模型。每个智能体也都有一张脸，出现在它出现的每个地方：DSH 的会话、其他插件带来的 Claude Code、Codex 等运行时、其他插件的机器人，以及 dsh-go（[见下文](#每个智能体都有一张脸)）。
+一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的抽卡式角色名册。你的模型会变成角色：一个头像位于输入框模型选择器的左侧，点击它会打开名册，选择一张卡即可把会话切换到该模型。其他插件带来的模型（经 dsh-external-agents 的 Claude Code、经 dsh-plugin-subscriptions 的 Codex 或 Claude 订阅）也是卡片（[见下文](#其他插件带来的模型)），其他插件也可以向名册询问一个智能体是谁、长什么样。
 
 DSH 每次只在一个模型上运行一个智能体，所以这里没有编队。选择卡牌的效果与 DSH 自带的模型选择器完全一样。两者共用同一个模型目录，因此始终保持一致；思考强度也仍留在 DSH 的选择器中设置。
 
@@ -284,49 +284,27 @@ knights/
 
 **模型与密钥**、**排行**和**立绘包**也会出现在 DSH 的“插件”页面中，位于 **dsh-llm-roster** 下。
 
-## 每个智能体都有一张脸
+## 其他插件带来的模型
 
-模型选择器旁的头像是模型的脸。名册还会给每个会话里正在说话的一方一张脸：DSH 自己的智能体、其他插件带来的 Claude Code、Codex 等外部运行时、其他插件的机器人，以及子智能体。它们出现在哪里，脸就出现在哪里：
+为 DSH 添加模型的插件（例如 Claude Code、Codex 这样的外部运行时，或者用订阅代替 API 密钥），会把模型加进 DSH 模型选择器所用的同一个模型目录，所以它们在名册里也是卡片，归在它们自己的服务商下，选中一张就和在 DSH 选择器里选一样会被使用。它们的服务商不是 API 密钥服务商，所以“模型与密钥”不会去管它：带来它的插件有自己的登录方式。
 
-- **DSH 的会话列表**：每个会话标题前一张小脸；悬停卡片里有脸、角色名和层级。
-- **对话标题栏**：一个带脸和名字的小标签。点开可以看到名册是怎么认出它的，也可以把这个智能体预设显示为另一个角色。
-- **dsh-go**，安卓应用（见下文）。
-- **其他插件**，通过一个服务和一条路由（见下文）。
-
-不需要任何插件告诉名册什么。谁在说话，由 DSH 本身为每个会话记录的信息判断，顺序如下：
-
-1. **你的固定选择**：你为这个智能体预设选的角色（在对话标题栏或 dsh-go 中选）。
-2. **智能体预设或运行时名字里的品牌词**：`claude-code`、`Codex`、`antigravity`、`gemini-cli`、`trae` 以及每个角色自己的名字，按整词匹配（[`plugin/models.json`](plugin/models.json) 的 `brands`）。外部运行时的模型目录常用简短别名（`opus`、`sonnet`），预设仍然能说明它是谁。
-3. **它的模型**，按名册卡片的认法：阵容、`models`、ID 的家族、服务商自己的模型。
-4. **它的服务商路由里的品牌词**：例如 `codex`、`claude` 订阅路由提供的、ID 看不出是谁的模型。
-
-层级取模型的：来自阵容，或 ID 里的词。认不出任何角色时，名册不加脸，DSH 原来的样子不变。你在模型卡片上为它选的图片，在那个模型说话的地方都会作为它的脸。
-
-新的运行时或插件不需要写代码：只要它的预设或路由以品牌命名，就已经有脸了。如果不是，固定选择一次，或者把它的词加进 `brands`。
+这样的模型是谁：和任何模型一样，先看它的 ID（`claude-opus-5-5`、`gpt-6.1-sol`、Trae 的 `DeepSeek-V4-Pro`）。ID 认不出是谁时，看它的服务商路由名里的品牌词，按整词匹配（[`plugin/models.json`](plugin/models.json) 的 `brands`）：dsh-external-agents 的 `claude-code-cli` 提供 `opus`、`sonnet`、`haiku`，它们就是 Claude，层级按词判断。新插件不需要在这里写代码：以品牌命名的路由已经有角色了；路由名里没有品牌词时，可以把它的词加进 `brands`。
 
 ### 给其他插件
 
-一个中立的服务 `agentAppearance`（版本 1），给自己也要显示智能体的插件使用（例如 dsh-hub 的机器人）。用 `ctx.get('agentAppearance')` 读取，或在子插件里 `ctx.inject(['agentAppearance'], …)`，它只在名册存在时运行。没有名册时，插件保持自己的样子。
+一个中立的服务 `agentAppearance`（版本 1），给自己也要显示智能体的插件使用（例如 dsh-hub 的机器人）。用 `ctx.get('agentAppearance')` 读取，或在子插件里 `ctx.inject(['agentAppearance'], …)`，它只在名册存在时运行。没有名册时，插件保持自己的样子。它不会给 DSH 自己的页面加任何东西。
 
 | 成员 | |
 | --- | --- |
 | `of({preset, presetName, runtime, provider, model})` | 这些信息是谁：`{character, tier, rarity, by, name, names, tierName, tierNames, face, art, pack, facts}`，或 `null` |
-| `session(sessionId)` | 同上，根据 DSH 为一个会话记录的信息 |
+| `session(sessionId)` | 同上，根据 DSH 为一个会话记录的信息（它的智能体预设和模型） |
 | `cast()` | 每个角色，以及她的名字和各层级的脸与立绘，用于选择器 |
 | `picture(file)` | `{file, type}`：磁盘上的一张脸或立绘，给自己向用户提供图片的插件 |
-| `pins()` / `pin(preset, character \| null)` | 你为预设选的角色 |
-| `subscribe(listener)` | 外观可能变化时通知（固定选择、换立绘包、选了图片）；返回取消订阅的函数 |
+| `subscribe(listener)` | 外观可能变化时通知（换立绘包、选了图片）；返回取消订阅的函数 |
 
-通过 HTTP（DSH 的登录，仅所有者）也一样：`POST /api/llm-roster.appearance`、`GET /api/llm-roster.cast` 和 `POST /api/llm-roster.pin`，见下面的路由表。
+判断顺序：先看智能体预设或运行时名字里的品牌词（`claude-code`、`codex`、`antigravity`），再看名册卡片认得的模型，最后看服务商路由里的品牌词。认不出任何角色时返回 `null`，插件保持自己的样子。你在模型卡片上为它选的图片，在那个模型说话的地方都会作为它的脸。
 
-### 在 dsh-go 中
-
-[dsh-go](https://github.com/ccch1mneyyy/dsh-go) 自己绘制界面，所以名册通过它的插件套件提供原生部分，在装有它的桥接插件（`dsh-go-bridge`）的主机上生效：
-
-- **输入框上方的一行**：这个对话里谁在说话（`Claude · SSR`）。它跟随对话的模型、预设和你的固定选择。认不出角色的对话不显示这一行。
-- **“谁在说话”面板**，在对话的插件面板和“对话详情 › 插件”中。显示她的脸、名字和层级、所用模型、名册是怎么认出她的，以及可以把这个对话的预设显示为哪些角色。
-
-名册的路由也可供应用使用，用它本来就在用的登录。这些已在装有 dsh-go 桥接插件的真实 DSH 上，按应用访问 DSH 的方式测试过：启动令牌 Cookie、桥接插件的 contributions、用应用自己的解析器检查中英文视图、stream 中的输入框上方行，以及通过 `invoke` 固定选择。
+通过 HTTP（DSH 的登录，仅所有者）也一样：`POST /api/llm-roster.appearance` 和 `GET /api/llm-roster.cast`，见下面的路由表。
 
 ## 设置
 
@@ -347,7 +325,7 @@ knights/
 
 | 文件 | 保存内容 |
 | --- | --- |
-| `roster.json` | 你为智能体预设固定的角色、当前使用的立绘包、每个角色经哪个服务商使用、你通过“全部忽略”搁置的服务商（按它们在 DSH 设置中的原样）、已添加过一次的名册自带立绘包，以及你指定的 Artificial Analysis 密钥变量（如果有） |
+| `roster.json` | 当前使用的立绘包、每个角色经哪个服务商使用、你通过“全部忽略”搁置的服务商（按它们在 DSH 设置中的原样）、已添加过一次的名册自带立绘包，以及你指定的 Artificial Analysis 密钥变量（如果有） |
 | `packs/<name>/` | 你的立绘包，每个立绘包都是一个文件夹（`pack.json` 和图片文件夹），按你得到它们时的样子保存：名册自带的、新建空白立绘包，以及你导入或拉取的 |
 | `changes/<name>/` | 你对某个立绘包的改动：你为模型选择的图片（一个只含 `models` 的 `pack.json`）以及你上传的图片 |
 | `aa.json` | 排行数据（重新拉取后） |
@@ -368,8 +346,7 @@ knights/
 | [`plugin/stars.js`](plugin/stars.js) | 召唤的赚取 ✦：由成功的模型调用掉落，在召唤中扣除，通过作弊码增加。 |
 | [`plugin/thumbs.js`](plugin/thumbs.js) | 图片的缩略图：用 @napi-rs/image（安装时）生成，保存在 DSH 主目录中。 |
 | [`plugin/failures.js`](plugin/failures.js) | 最近调用失败原因：按服务商和模型保存、计数，调用成功后放掉。 |
-| [`plugin/appearance.js`](plugin/appearance.js) | 根据 DSH 为智能体记录的信息（固定选择、预设品牌词、模型、路由）判断它是谁、长什么样，供所有显示智能体的地方使用。 |
-| [`plugin/dsh-go.js`](plugin/dsh-go.js) | dsh-go 的原生输入框上方行和面板，通过其桥接插件的 `dshGo` 服务。 |
+| [`plugin/appearance.js`](plugin/appearance.js) | 根据 DSH 为智能体记录的信息（预设品牌词、模型、路由）判断它是谁、长什么样，供其他插件使用。 |
 | [`plugin/server.js`](plugin/server.js) | 下面的路由。 |
 | [`plugin/roster.js`](plugin/roster.js) | 每个模型对应哪个角色和层级、阵容、每个模型所用的立绘和头像、当前使用的立绘包、搁置的服务商，以及每个角色经哪个服务商使用。 |
 | [`plugin/models.json`](plugin/models.json) | 每个模型对应哪个角色：各角色的 ID、服务商和默认服务商，按层级排的阵容，按模式指定的更多模型，先排除直到被选择才出现的模型，用于判断层级的词，以及没有任何列表收录的阵容模型发布日期。 |
@@ -413,15 +390,12 @@ knights/
 | `POST /api/llm-roster.appearance` | `{items: [{preset?, presetName?, runtime?, provider?, model?} \| {session}]}` → `{items: [外观 \| null]}`，每项带 `faceUrl` 和 `artUrl`（相对于 DSH 的地址） |
 | `GET /api/llm-roster.appearance` | `?session=<id>`，或 `?preset=&provider=&model=&runtime=` → `{appearance}` |
 | `GET /api/llm-roster.cast` | 每个角色、她的名字，以及各层级的脸和立绘及其地址 |
-| `POST /api/llm-roster.pin` | `{preset, character \| null}` → `{pins}`：一个预设的智能体显示为哪个角色 |
 
 ## 开发
 
 ```sh
 npm install                                           # @napi-rs/image，用于缩略图（可选：没有它时相关测试会被跳过）
 npm test                                              # node --test：测试服务端部分、立绘包和召唤概率，不需要 DSH 或网络
-DSH_GO_KIT=~/dsh-go/sdk/plugin-kit npm test           # 同时在 dsh-go 自己的测试主机中测试 dsh-go 部分（没有时跳过）
-node ~/dsh-go/sdk/plugin-kit/bin/check.mjs . --load    # dsh-go 的检查器：清单，以及中英文视图
 python3 tools/import-art.py ~/Projects/DiscordStudyBot  # 从 ChimeraArchiveHarness 检出重新生成 art/
 python3 tools/draw-art.py --dry-run                   # 其他角色的层级：预览将绘制的内容
 python3 tools/draw-art.py --env-file .env             # 绘制缺失的内容（OPENAI_API_KEY；需要 openai、pillow、pyyaml）

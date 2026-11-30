@@ -1,16 +1,14 @@
 // DeepSeek Harness plugin: a character roster for DSH's models. The server half (server.js) keeps your picks of art,
 // serves the pictures and the Artificial Analysis rankings, and asks providers about your account (their live model
 // list, your balance) with the key DSH keeps for them, which never leaves the server. The client half (client.js) is
-// the avatar beside the composer's model picker and the roster it opens, and the faces of DSH's sessions.
+// the avatar beside the composer's model picker and the roster it opens.
 //
-// Who an agent is and how it looks (plugin/appearance.js) is for anything that shows one: DSH's web page (the
-// session rows and header, client.js), dsh-go (plugin/dsh-go.js), the routes (`/api/llm-roster.appearance`), and other
-// plugins, through the `agentAppearance` service (optional: a plugin that injects `agentAppearance?` works without the
-// roster, and nothing has to tell the roster anything).
+// Who an agent is and how it looks (plugin/appearance.js) is for other plugins that show agents of their own (the
+// hub's bots): the `agentAppearance` service (optional: a plugin that injects `agentAppearance?` works without the
+// roster, and nothing has to tell the roster anything), and the routes (`/api/llm-roster.appearance`).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { dshGo } from './dsh-go.js'
 import { watch } from './failures.js'
 import { createRoster, serve } from './server.js'
 
@@ -103,12 +101,8 @@ export function apply (ctx, config = {}) {
     session: sessionId => appearance.session(sessionId),
     cast: () => appearance.cast(),
     picture: file => appearance.picture(file),
-    pins: () => appearance.pins(),
-    pin: (preset, character) => appearance.pin(preset, character),
     subscribe: listener => appearance.subscribe(listener),
   }), 'llm-roster: agentAppearance')
-  // dsh-go's native places, on a host with its bridge
-  dshGo(ctx, work)
   // every model call DSH makes passes by (`llm/stream`), untouched: one that fails is kept with its reason, one that
   // succeeds lets its provider's and model's failures go, and may drop the summon's ✦
   ctx.on('llm/stream', (options, next) => watch(next, options, work.failures, call => work.stars.earn(call)))

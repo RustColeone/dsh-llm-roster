@@ -13,8 +13,8 @@ let folder
 beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-roster-look-')) })
 afterEach(() => fs.rmSync(folder, { recursive: true, force: true }))
 
-const who = (facts, pins) => {
-  const found = whoOf(facts, pins)
+const who = facts => {
+  const found = whoOf(facts)
   return found ? `${found.character}/${found.tier} by ${found.by}` : null
 }
 
@@ -66,12 +66,6 @@ describe('who an agent is, from its facts', () => {
       'deepseek/chibi by model')
   })
 
-  test('your pin wins; a pin to no character is let go', () => {
-    assert.equal(who({ preset: 'dsh-hub-mochi', model: 'deepseek-flash' }, { 'dsh-hub-mochi': 'kimi' }), 'kimi/chibi by pin')
-    assert.equal(who({ preset: 'codex', model: 'gpt-6.1-sol' }, { codex: 'claude' }), 'claude/high by pin')
-    assert.equal(who({ preset: 'x', model: 'deepseek-flash' }, { x: 'nobody' }), 'deepseek/chibi by model')
-  })
-
   test('nothing known: no one (no guest face)', () => {
     assert.equal(who({}), null)
     assert.equal(who({ preset: 'standard' }), null)
@@ -110,22 +104,15 @@ describe('how an agent looks', () => {
     assert.notEqual(look.of({ preset: 'codex', model: 'deepseek-flash' }).face, face)
   })
 
-  test('pins: kept in the roster\'s file, and the listeners told', () => {
-    const roster = new Roster(folder)
-    const look = createAppearance(roster)
+  test('the listeners are told of a change until they stop', () => {
+    const look = createAppearance(new Roster(folder))
     let told = 0
     const stop = look.subscribe(() => { told++ })
-    look.pin('dsh-hub-mochi', 'kimi')
+    look.changed()
     assert.equal(told, 1)
-    assert.deepEqual(new Roster(folder).pins(), { 'dsh-hub-mochi': 'kimi' })
-    assert.equal(look.of({ preset: 'dsh-hub-mochi', model: 'deepseek-flash' }).character, 'kimi')
-    look.pin('dsh-hub-mochi', null)
-    assert.deepEqual(new Roster(folder).pins(), {})
-    assert.throws(() => look.pin('dsh-hub-mochi', 'nobody'), RangeError)
-    assert.throws(() => look.pin('a b', 'kimi'), RangeError)
     stop()
-    look.pin('x', 'gpt')
-    assert.equal(told, 2)
+    look.changed()
+    assert.equal(told, 1)
   })
 
   test('a session, by the facts DSH records for it', async () => {
@@ -160,7 +147,7 @@ describe('the routes', () => {
     return { call, work }
   }
 
-  test('appearance: by facts or by session, with the picture\'s address; pins; the cast', async () => {
+  test('appearance: by facts or by session, with the picture\'s address; the cast', async () => {
     const { call } = routes({ sessionFacts: async id => id === 'live' ? { preset: 'claude-code', model: 'opus' } : null })
     const many = await call('POST', ROUTES.appearance, { body: { items: [
       { preset: 'codex', model: 'gpt-6.1-sol' }, { session: 'live' }, { session: 'gone' }, { preset: 'standard' }] } })
@@ -174,11 +161,6 @@ describe('the routes', () => {
     const byFacts = await call('GET', ROUTES.appearance, { query: '?preset=dsh-hub-mochi&provider=deepseek-account&model=deepseek-flash' })
     assert.equal(byFacts.body.appearance.character, 'deepseek')
     assert.equal((await call('GET', ROUTES.appearance, { query: '?preset=standard' })).body.appearance, null)
-
-    assert.equal((await call('POST', ROUTES.pin, { body: { preset: 'dsh-hub-mochi', character: 'kimi' } })).body.pins['dsh-hub-mochi'], 'kimi')
-    assert.equal((await call('GET', ROUTES.appearance, { query: '?preset=dsh-hub-mochi&model=deepseek-flash' })).body.appearance.character, 'kimi')
-    assert.equal((await call('POST', ROUTES.pin, { body: { preset: 'dsh-hub-mochi', character: 'nobody' } })).status, 400)
-    assert.deepEqual((await call('POST', ROUTES.pin, { body: { preset: 'dsh-hub-mochi', character: null } })).body.pins, {})
 
     const cast = await call('GET', ROUTES.cast)
     assert.ok(cast.body.cast.length >= 10)

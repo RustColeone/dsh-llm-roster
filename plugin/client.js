@@ -43,8 +43,7 @@ window.__ModuleLoader__.load({
       park: 'api/llm-roster.park', unpark: 'api/llm-roster.unpark', route: 'api/llm-roster.route', image: 'api/llm-roster.image',
       rankings: 'api/llm-roster.rankings', check: 'api/llm-roster.check', balance: 'api/llm-roster.balance', usage: 'api/llm-roster.usage', stars: 'api/llm-roster.stars',
       live: 'api/llm-roster.live', released: 'api/llm-roster.released', packs: 'api/llm-roster.packs', failures: 'api/llm-roster.failures',
-      packImport: 'api/llm-roster.pack-import', packExport: 'api/llm-roster.pack-export',
-      appearance: 'api/llm-roster.appearance', cast: 'api/llm-roster.cast', pin: 'api/llm-roster.pin'
+      packImport: 'api/llm-roster.pack-import', packExport: 'api/llm-roster.pack-export'
     }
     const RARITY = { R: 1, SR: 2, SSR: 3, UR: 4 }
     const TIER_ORDER = ['chibi', 'middle', 'high', 'university']
@@ -56,11 +55,6 @@ window.__ModuleLoader__.load({
     const EN = {
       'avatar.title': 'Roster: {model}',
       'avatar.none': 'Roster: pick a model',
-      'who.known': 'Known by {how}',
-      'who.byPin': 'your choice', 'who.byPreset': 'its agent preset', 'who.byModel': 'its model', 'who.byProvider': 'its provider',
-      'who.showAs': 'Show this agent preset as',
-      'who.auto': 'As the roster knows it',
-      'who.noPreset': 'This chat runs no agent preset, so it shows as its model.',
       'dialog.title': 'Roster',
       'tab.roster': 'Roster',
       'tab.models': 'Models & keys',
@@ -453,11 +447,6 @@ window.__ModuleLoader__.load({
       ...EN,
       'avatar.title': '角色：{model}',
       'avatar.none': '角色：选择模型',
-      'who.known': '识别依据：{how}',
-      'who.byPin': '你的选择', 'who.byPreset': '智能体预设', 'who.byModel': '模型', 'who.byProvider': '服务商',
-      'who.showAs': '把这个智能体预设显示为',
-      'who.auto': '按角色库识别',
-      'who.noPreset': '这个对话没有智能体预设，按模型显示。',
       'dialog.title': '角色名册',
       'tab.roster': '名册',
       'tab.models': '模型与密钥',
@@ -977,7 +966,7 @@ window.__ModuleLoader__.load({
     }
     /** After a change of art pack: the packs, the state, and every card's picture and name again. */
     async function packsChanged () { await Promise.all([loadPacks(), loadState()]); forgetResolved() }
-    function forgetResolved () { resolved.clear(); datesById.clear(); looks.clear(); bump({ generation: shared.generation + 1 }) }
+    function forgetResolved () { resolved.clear(); datesById.clear(); bump({ generation: shared.generation + 1 }) }
 
     /** The server's word on these models (re-rendering as it arrives). */
     function useResolved (models) {
@@ -3414,115 +3403,6 @@ window.__ModuleLoader__.load({
     }
 
     /** The avatar beside DSH's model picker. */
-    // ---- the faces of DSH's sessions: who each one's agent is (plugin/appearance.js, from what DSH records for it) ----
-    // A session row's leading cell and its hover card, and the chat header, each read a session's appearance from the
-    // server, asked for together, and asked again as the session's preset or model changes (its projections, which
-    // DSH's session list already holds: no session is opened for it). A session of no known character shows nothing.
-    const looks = new Map() // `${sessionId}\n${facts}` → its appearance, or null
-    const lookAsked = new Map() // the same → the sessions to ask for, in the next batch
-    let lookTimer = 0
-    let cast = null // every character (for a pin), once read
-    /** A session's facts as DSH's page holds them: a string, to see them change (its preset, its model). */
-    const factsKeyOf = (sessions, sessionId) => {
-      let values
-      try { values = sessions?.projectionValues?.(sessionId) } catch { values = null }
-      const selection = values?.modelSelection?.next ?? values?.modelSelection?.lastUsed ?? null
-      return `${values?.agentPreset ?? ''}|${selection?.provider ?? ''}|${selection?.model ?? ''}`
-    }
-    function askLook (sessionId, facts) {
-      const key = `${sessionId}\n${facts}`
-      if (looks.has(key) || lookAsked.has(key)) return
-      lookAsked.set(key, sessionId)
-      flushLater()
-    }
-    function flushLater () {
-      if (lookTimer || !lookAsked.size) return
-      lookTimer = setTimeout(async () => {
-        const batch = [...lookAsked.entries()].slice(0, 200)
-        for (const [key] of batch) lookAsked.delete(key)
-        try {
-          const answer = await post(API.appearance, { items: batch.map(([, session]) => ({ session })) })
-          batch.forEach(([key], index) => looks.set(key, answer.items?.[index] ?? null))
-        } catch { for (const [key] of batch) looks.set(key, null) }
-        lookTimer = 0
-        bump()
-        flushLater()
-      }, 40)
-    }
-    function useSessionLook (sessions, sessionId) {
-      const { generation } = useShared()
-      const subscribe = useCallback(listener => sessions?.subscribe?.(listener) ?? (() => {}), [sessions])
-      const facts = useSyncExternalStore(subscribe, () => factsKeyOf(sessions, sessionId))
-      useEffect(() => { if (sessionId) askLook(sessionId, facts) }, [sessionId, facts, generation])
-      return looks.get(`${sessionId}\n${facts}`) ?? null
-    }
-    /** After a pin, a pack or a picture chosen: every session's face again. */
-    function looksChanged () { looks.clear(); bump({ generation: shared.generation + 1 }) }
-    const lookName = (found, t) => named({ name: found.name, names: found.names }, t) ?? found.character
-    const lookTier = (found, t) => named({ name: found.tierName, names: found.tierNames }, t) ?? found.tier
-    const lookLine = (found, t) => `${lookName(found, t)} · ${found.rarity} · ${lookTier(found, t)}`
-
-    /** A session row's leading cell: its agent's face, 16 across. */
-    function RowFace ({ sessions, sessionId, t: words }) {
-      const t = wordsOf(words)
-      const found = useSessionLook(sessions, sessionId)
-      if (!found) return null
-      return h('span', { className: 'lr-row-face', 'data-rarity': found.rarity, title: lookLine(found, t) },
-        h(Face, { key: found.face ?? '', face: found.face, label: lookName(found, t), size: 16 }))
-    }
-    /** A session row's hover card: the face larger, and who it is. */
-    function RowHover ({ sessions, sessionId, t: words }) {
-      const t = wordsOf(words)
-      const found = useSessionLook(sessions, sessionId)
-      if (!found) return null
-      return h('div', { className: 'lr-row-hover', 'data-rarity': found.rarity },
-        h(Face, { key: found.face ?? '', face: found.face, label: lookName(found, t), size: 28 }),
-        h('div', null, h('b', null, lookName(found, t)), h('span', null, `${found.rarity} · ${lookTier(found, t)}`)))
-    }
-    /** The chat header: who is talking, and a menu to show this chat's agent preset as another character. */
-    function HeaderWho ({ sessions, sessionId, t: words }) {
-      const t = wordsOf(words)
-      const found = useSessionLook(sessions, sessionId)
-      const [open, setOpen] = useState(false)
-      const [busy, setBusy] = useState(false)
-      const [, setCast] = useState(cast)
-      const box = useRef(null)
-      useEffect(() => {
-        if (!open) return
-        if (!cast) get(API.cast).then(answer => { cast = answer.cast; setCast(cast) }).catch(() => {})
-        const away = event => { if (box.current && !box.current.contains(event.target)) setOpen(false) }
-        document.addEventListener('pointerdown', away)
-        return () => document.removeEventListener('pointerdown', away)
-      }, [open])
-      if (!found) return null
-      const preset = found.facts?.preset ?? null
-      const pin = async character => {
-        setBusy(true)
-        try { await post(API.pin, { preset, character }); looksChanged(); setOpen(false) } catch { /* the menu stays */ } finally { setBusy(false) }
-      }
-      const known = { pin: t('who.byPin'), preset: t('who.byPreset'), model: t('who.byModel'), provider: t('who.byProvider') }[found.by]
-      return h('div', { className: 'lr-who', ref: box },
-        h('button', { type: 'button', className: 'lr-who-chip', 'data-rarity': found.rarity, title: lookLine(found, t), 'aria-expanded': open,
-          onClick: () => setOpen(!open) },
-        h(Face, { key: found.face ?? '', face: found.face, label: lookName(found, t), size: 20 }),
-        h('span', null, lookName(found, t))),
-        open ? h('div', { className: 'lr-who-menu', role: 'menu' },
-          h('div', { className: 'lr-who-head' },
-            h(Face, { face: found.face, label: lookName(found, t), size: 40 }),
-            h('div', null, h('b', null, lookName(found, t)), h('span', null, `${found.rarity} · ${lookTier(found, t)}`),
-              h('small', null, t('who.known', { how: known })))),
-          preset
-            ? h(React.Fragment, null,
-              h('div', { className: 'lr-who-label' }, t('who.showAs')),
-              h('div', { className: 'lr-who-cast' },
-                h('button', { type: 'button', disabled: busy, className: found.by === 'pin' ? '' : 'lr-on', onClick: () => pin(null) }, t('who.auto')),
-                (cast ?? []).map(one => h('button', { key: one.character, type: 'button', disabled: busy, title: named(one, t) ?? one.character,
-                  className: found.by === 'pin' && found.character === one.character ? 'lr-on' : '', onClick: () => pin(one.character) },
-                h(Face, { face: one.faces?.[found.tier] ?? one.faces?.middle, label: named(one, t) ?? one.character, size: 22 }),
-                h('span', null, named(one, t) ?? one.character)))))
-            : h('div', { className: 'lr-who-label' }, t('who.noPreset'))) : null)
-    }
-
     function makeAvatar (remote) {
       return function RosterAvatar ({ directory, available, t: words }) {
         const t = wordsOf(words)
@@ -3624,36 +3504,6 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.lr-row-face { display: inline-flex; width: 16px; height: 16px; flex: none; border-radius: 50%; overflow: hidden;
-  box-shadow: 0 0 0 1px var(--lr-ring, var(--dsw-alias-border-l3, rgba(128,128,128,.4))) }
-.lr-row-face .lr-face, .lr-row-face .lr-face-none { font-size: 7px }
-.lr-row-face[data-rarity=R], .lr-row-hover[data-rarity=R], .lr-who-chip[data-rarity=R] { --lr-ring: #4a90e2 }
-.lr-row-face[data-rarity=SR], .lr-row-hover[data-rarity=SR], .lr-who-chip[data-rarity=SR] { --lr-ring: #a463f2 }
-.lr-row-face[data-rarity=SSR], .lr-row-hover[data-rarity=SSR], .lr-who-chip[data-rarity=SSR] { --lr-ring: #f2b233 }
-.lr-row-face[data-rarity=UR], .lr-row-hover[data-rarity=UR], .lr-who-chip[data-rarity=UR] { --lr-ring: #ff5f9e }
-.lr-row-hover { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 12px }
-.lr-row-hover .lr-face { box-shadow: 0 0 0 1.5px var(--lr-ring) }
-.lr-row-hover div { display: flex; flex-direction: column; line-height: 1.25 }
-.lr-row-hover b { color: var(--dsw-alias-hovercard-label-primary, #fff); font-weight: 600 }
-.lr-row-hover span { color: var(--dsw-alias-hovercard-label-secondary, rgba(255,255,255,.75)) }
-.lr-who { position: relative; display: inline-flex }
-.lr-who-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 4px; border: 0; border-radius: 14px;
-  background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer }
-.lr-who-chip:hover, .lr-who-chip[aria-expanded=true] { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)) }
-.lr-who-chip .lr-face { box-shadow: 0 0 0 1.5px var(--lr-ring) }
-.lr-who-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 300px; max-width: calc(100vw - 32px);
-  padding: 12px; border-radius: 12px; background: var(--dsw-alias-bg-l1, var(--dsw-alias-bg-elevated, #fff)); color: inherit;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25)); box-shadow: 0 10px 30px rgba(0,0,0,.18) }
-.lr-who-head { display: flex; gap: 10px; align-items: center }
-.lr-who-head div { display: flex; flex-direction: column; line-height: 1.3 }
-.lr-who-head span, .lr-who-head small { color: var(--dsw-alias-text-secondary, #888) }
-.lr-who-label { margin: 12px 0 6px; font-size: 12px; color: var(--dsw-alias-text-secondary, #888) }
-.lr-who-cast { display: flex; flex-wrap: wrap; gap: 4px; max-height: 240px; overflow: auto }
-.lr-who-cast button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 14px; cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25)); background: transparent; color: inherit; font: inherit; font-size: 12px }
-.lr-who-cast button:first-child { padding-left: 8px }
-.lr-who-cast button.lr-on { border-color: var(--dsw-alias-interactive-primary, #4a7cf7); background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)) }
-.lr-who-cast button:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)) }
 .lr-avatar { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; flex: none; position: relative }
 .lr-avatar:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)) }
@@ -4362,20 +4212,6 @@ button.lr-pull:hover .lr-pull-front::before { box-shadow: inset 0 0 0 2px var(--
             if (event.startsWith('credentials/')) bump({ checks: {}, usage: {} })
           }), `llm-roster: ${event}`)
         }
-      })
-      // the faces of DSH's sessions: a row's leading cell and its hover card, and the chat header
-      ctx.inject(['sessions'], scope => {
-        const sessions = scope.sessions
-        scope.slots.inject('sidebar.session.row.leading', () => scope.slots.register({
-          name: 'sidebar.session.row.leading', id: 'llm-roster-face', order: 20, locale: NS, inject: () => ({ sessions })
-        }, RowFace))
-        scope.slots.inject('sidebar.session.row.hover', () => scope.slots.register({
-          name: 'sidebar.session.row.hover', id: 'llm-roster-face', order: 0, locale: NS, inject: () => ({ sessions })
-        }, RowHover))
-        scope.slots.inject('conversation.session.header.utilities', () => scope.slots.register({
-          name: 'conversation.session.header.utilities', id: 'llm-roster-who', order: -20, locale: NS,
-          inject: sessionId => ({ sessions, sessionId })
-        }, HeaderWho))
       })
       // Models & keys and Rankings, on the plugin's page under Plugins
       ctx.inject(remoteFaces, scope => {

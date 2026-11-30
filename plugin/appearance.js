@@ -7,34 +7,15 @@
 //
 // They are read in this order, and the first that names a character wins:
 //
-//   1. your pin: the character you chose for that preset
-//   2. the brand words of its runtime or preset (models.json's `brands`: "claude code", "codex", "antigravity"…)
-//   3. its model, as the roster's cards know it (the lineup, `models`, the id's family, the provider's own models)
-//   4. the brand words of its provider route
+//   1. the brand words of its runtime or preset (models.json's `brands`: "claude code", "codex", "antigravity"…)
+//   2. its model, as the roster's cards know it (the lineup, `models`, the id's family, the provider's own models)
+//   3. the brand words of its provider route
 //
 // Nothing found is no face: what shows the agent keeps its own look. The face is the character's at the model's tier
 // (by the words in its id), or the model's own picture when it is that model's character and you chose one.
-import { CHARACTERS, defaultArt, MODELS, RARITY, tierOf, TIERS } from './roster.js'
+import { brandOf, CHARACTERS, defaultArt, MODELS, RARITY, tierOf, TIERS } from './roster.js'
 
-/** A text as its words, lowercase, each between spaces (`Claude-Code (external)` → ` claude code external `). */
-const spaced = text => ` ${String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `
-const BRANDS = CHARACTERS.flatMap(character => [character, ...(MODELS.characters[character].brands ?? [])]
-  .map(word => ({ character, word: spaced(word) })).filter(({ word }) => word.trim()))
-
-/** The character whose brand a text names, as whole words; the one named first in it wins. */
-export function brandOf (...texts) {
-  for (const text of texts) {
-    const words = spaced(text)
-    if (!words.trim()) continue
-    let best = null
-    for (const { character, word } of BRANDS) {
-      const at = words.indexOf(word)
-      if (at >= 0 && (!best || at < best.at || (at === best.at && word.length > best.length))) best = { character, at, length: word.length }
-    }
-    if (best) return best.character
-  }
-  return null
-}
+export { brandOf }
 
 const FACT = 200 // a fact is a short text: longer ones are cut
 const fact = value => typeof value === 'string' && value.trim() ? value.trim().slice(0, FACT) : null
@@ -49,14 +30,13 @@ export function factsOf (given = {}) {
 }
 
 /** Who these facts are: `{ character, tier, by }`, or null for an agent of no known character. */
-export function whoOf (given, pins = {}) {
+export function whoOf (given) {
   const facts = factsOf(given)
   const tier = facts.model ? tierOf(facts.model) : MODELS.fallback
-  const pinned = facts.preset ? pins[facts.preset] : null
-  if (pinned && CHARACTERS.includes(pinned)) return { character: pinned, tier, by: 'pin' }
   const named = brandOf(facts.runtime, facts.preset, facts.presetName)
   if (named) return { character: named, tier: modelTier(facts, named) ?? tier, by: 'preset' }
-  const art = facts.model ? defaultArt(facts.provider ?? '', facts.model) : null
+  // (its model alone here: the brand of its provider route is the last word, below)
+  const art = facts.model ? defaultArt(facts.provider ?? '', facts.model, { brands: false }) : null
   if (art) {
     const [character, at] = art.split('/')
     return { character, tier: TIERS.includes(at) ? at : tier, by: 'model' }
@@ -69,14 +49,14 @@ export function whoOf (given, pins = {}) {
 /** The model's own tier, when its card is `character`'s (the lineup's word on it beats the words in its id). */
 function modelTier (facts, character) {
   if (!facts.model) return null
-  const art = defaultArt(facts.provider ?? '', facts.model)
+  const art = defaultArt(facts.provider ?? '', facts.model, { brands: false })
   return art && art.split('/')[0] === character ? art.split('/')[1] : null
 }
 
 /**
  * The appearance layer over a roster: who an agent is and how it looks in the art pack in use.
  *
- * @param roster the roster (plugin/roster.js): its pack, pins and pictures
+ * @param roster the roster (plugin/roster.js): its pack and pictures
  * @param options.facts async sessionId → the facts DSH records for it (null when it cannot be read)
  */
 export function createAppearance (roster, { facts: sessionFacts = async () => null } = {}) {
@@ -85,7 +65,7 @@ export function createAppearance (roster, { facts: sessionFacts = async () => nu
   /** An agent's appearance from its facts: who it is, its names, and the pictures (files of the pack in use). */
   function of (given) {
     const facts = factsOf(given)
-    const who = whoOf(facts, roster.pins())
+    const who = whoOf(facts)
     if (!who) return null
     const look = roster.look()
     const { character, tier, by } = who
@@ -128,15 +108,7 @@ export function createAppearance (roster, { facts: sessionFacts = async () => nu
     },
     /** A picture's file on disk and its type (a face or card's file, as `of` gives it), for one serving it itself. */
     picture: file => roster.image({ art: file }),
-    /** The pins: preset → character. */
-    pins: () => ({ ...roster.pins() }),
-    /** Show a preset as a character, or (null) as its facts say. */
-    pin (preset, character) {
-      roster.pin(preset, character)
-      changed()
-      return { pins: roster.pins() }
-    },
-    /** Be told when appearances may have changed (a pin, the pack in use, a picture chosen): returns the way to stop. */
+    /** Be told when appearances may have changed (the pack in use, a picture chosen): returns the way to stop. */
     subscribe (listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
