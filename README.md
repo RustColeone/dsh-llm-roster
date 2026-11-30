@@ -52,7 +52,7 @@ needs, and a provider's chip shows its models alone.
 You can sort by provider, by rank, or by release date. By provider, a line with each provider's name (▸ DeepSeek ───)
 heads its cards. **Divide by provider** turns the lines off and on again, and the roster keeps your choice in this
 browser. DeepSeek's account and her API key are one provider there: each DeepSeek model is one card, through the one or
-the other, and its card says which. A provider's pill has a grip: drag it elsewhere among the pills (or press Alt+← →
+the other, and its card says which (as any model DSH reaches several ways, [below](#one-model-several-ways)). A provider's pill has a grip: drag it elsewhere among the pills (or press Alt+← →
 on it) and its cards and line go there too, the order kept in this browser. In the release-date sort, newest comes first and each card
 shows its date. A model's release date is, in this order:
 
@@ -459,6 +459,24 @@ key) adds them to the same model directory DSH's picker shows, so they are in th
 provider, and picking one uses it as DSH's picker would. Their provider isn't one of the API-key providers, so Models &
 keys leaves it alone: the plugin that brought it signs in its own way.
 
+### One model, several ways
+
+When DSH reaches the same model more than one way (your Claude subscription and an Anthropic API key, your ChatGPT
+plan and an OpenAI key, OpenRouter too, or DeepSeek's account and her key), the roster shows it as one card. Its page
+has a **Through** choice listing each way, labelled by kind: `Claude (subscription) · its own sign-in`, `anthropic · API
+key`. The card goes, in this order:
+
+1. the way the session is using now;
+2. else the way you last chose on its page (kept in `roster.json`, for that model);
+3. else a way of no key (an account, a subscription, a CLI's login) before an API key.
+
+So when a subscription runs out of usage, open the model's card, choose the API key under **Through**, and **Use this
+model**. Your choice stays until you choose again. When the last call through a way failed for running out (its quota,
+balance or usage limit), the card's page says so under **Through**. The roster never switches a way on its own.
+
+To have an API key to switch to, add the provider under **Models & keys** (Add a provider…, its key, and the model under
+Used). A provider's pill still shows every model it serves, through it, though its card goes another way.
+
 Who such a model is: its id first, as for any model (`claude-opus-5-5`, `gpt-6.1-sol`, Trae's `DeepSeek-V4-Pro`). When
 its id names no one, the brand its provider route names does, as whole words (`brands` in
 [`plugin/models.json`](plugin/models.json)): dsh-external-agents' `claude-code-cli` serves `opus`, `sonnet` and
@@ -507,7 +525,7 @@ The roster keeps its own files in `$DSH_HOME/llm-roster/` (`~/.dsh/llm-roster/`)
 
 | File | What it holds |
 | --- | --- |
-| `roster.json` | the art pack in use, the provider each character goes through, the providers you set aside with Ignore all (as they were in DSH's settings), the packs that came with the roster already added once, and the variable your Artificial Analysis key is in, if you named one |
+| `roster.json` | the art pack in use, the provider each character goes through, the way you chose to each model DSH reaches several ways, the providers you set aside with Ignore all (as they were in DSH's settings), the packs that came with the roster already added once, and the variable your Artificial Analysis key is in, if you named one |
 | `packs/<name>/` | your art packs, each as its folder (`pack.json` and folders of pictures), as you got them: the ones that came with the roster, new empty ones, and the ones you imported or fetched |
 | `changes/<name>/` | your changes to a pack: the pictures you chose for models (a `pack.json` of `models`) and the ones you uploaded |
 | `aa.json` | the rankings, once fetched again |
@@ -558,6 +576,7 @@ The routes are on DSH's API, behind its sign-in and for its owner only:
 | `POST /api/llm-roster.settings` | `{aaKeyEnv: '<variable>' \| null}`: where your Artificial Analysis key is |
 | `POST /api/llm-roster.park` / `unpark` | `{provider, ns, path, profile}` / `{provider}`: a provider set aside by Ignore all, and put back |
 | `POST /api/llm-roster.route` | `{character, provider \| null}`: the provider a character's lineup goes through |
+| `POST /api/llm-roster.via` | `{model, provider \| null}`: the way a model DSH reaches several ways goes (`model` as matched across providers: `claude-opus-5-5`, `gpt-5-4`) |
 | `GET /api/llm-roster.image` | `?art=<folder>/<file>` (a picture of the pack in use, `deepseek/high.webp`; `&pack=<id>` for another pack's); `&size=thumb` for its thumbnail |
 | `GET /api/llm-roster.packs` | the art packs you have, the one in use, and the ones that come with the roster |
 | `POST /api/llm-roster.packs` | `{use: id}`, `{create: name}`, `{remove: id}`, `{discard: id}` (your changes to it), `{fetch: '<GitHub or .zip link>'}`, or `{add: 'academy' \| '<file>'}` for one that comes with the roster |

@@ -24,6 +24,8 @@ export const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'w
 export const MAX_UPLOAD = 4 * 1024 * 1024
 export const REF = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/ // a credential reference (an environment variable's name)
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/ // a DSH provider route
+const MODEL_KEY = /^[a-z0-9][a-z0-9-]{0,127}$/ // a model as matched across providers (the page's `slugOf`)
+const WAYS_KEPT = 500
 
 /** The part of a model id that names the model: lowercase, without a `vendor/` prefix (OpenRouter's). */
 export const bare = model => String(model ?? '').toLowerCase().split('/').pop().trim()
@@ -115,14 +117,14 @@ export const INCLUDED = path.join(HERE, '..', 'packs')
  * ones that come with the roster (Academy, from art/; the .zip packs in packs/). */
 export const packsIn = folder => new Packs(folder, { bundled: ART, included: INCLUDED, characters: CHARACTERS, tiers: TIERS, roster: VERSION })
 
-/** The roster file: the pack in use, the providers you set aside, the provider each character goes through, and the
- * roster's own settings. */
+/** The roster file: the pack in use, the providers you set aside, the provider each character goes through, the way
+ * you chose to each model DSH reaches several ways, and the roster's own settings. */
 export class Roster {
   constructor (folder, { packs = packsIn(folder) } = {}) {
     this.folder = folder
     this.packs = packs
     this.file = path.join(folder, 'roster.json')
-    this.data = { version: 3, parked: {}, routes: {}, settings: {} }
+    this.data = { version: 3, parked: {}, routes: {}, via: {}, settings: {} }
     this.before = null // the picks and uploads of a roster before 0.5.2, to bring into the pack in use (`migrate`)
     try {
       const read = JSON.parse(fs.readFileSync(this.file, 'utf8'))
@@ -131,6 +133,8 @@ export class Roster {
           .filter(([, about]) => about && typeof about.ns === 'string' && Array.isArray(about.path)))
         this.data.routes = Object.fromEntries(Object.entries(read.routes ?? {})
           .filter(([character, provider]) => CHARACTERS.includes(character) && PROVIDER.test(String(provider))))
+        this.data.via = Object.fromEntries(Object.entries(read.via ?? {})
+          .filter(([model, provider]) => MODEL_KEY.test(model) && PROVIDER.test(String(provider))).slice(-WAYS_KEPT))
         if (typeof read.settings?.aaKeyEnv === 'string' && REF.test(read.settings.aaKeyEnv)) {
           this.data.settings.aaKeyEnv = read.settings.aaKeyEnv
         }
@@ -276,6 +280,17 @@ export class Roster {
     if (provider === null || provider === undefined || provider === MODELS.characters[character].home) delete this.data.routes[character]
     else if (typeof provider === 'string' && PROVIDER.test(provider)) this.data.routes[character] = provider
     else throw new RangeError('not a provider')
+    this.save()
+  }
+
+  /** The way to a model DSH reaches several ways (its subscription or its API key, say) that its card goes:
+   * `provider`, or null to go back to the default. The latest few hundred are kept. */
+  via (model, provider) {
+    if (typeof model !== 'string' || !MODEL_KEY.test(model)) throw new RangeError('not a model')
+    if (provider !== null && provider !== undefined && (typeof provider !== 'string' || !PROVIDER.test(provider))) throw new RangeError('not a provider')
+    delete this.data.via[model]
+    if (provider) this.data.via[model] = provider
+    for (const old of Object.keys(this.data.via).slice(0, -WAYS_KEPT)) delete this.data.via[old]
     this.save()
   }
 

@@ -461,12 +461,19 @@ describe('the routes', () => {
       'https://api.deepseek.com/models': { data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }] } })
     const call = connect(createRoster(folder, { fetch, resolve: async name => name === 'DEEPSEEK_API_KEY' ? 'k' : undefined }))
     const json = async response => ({ status: response.status, body: await response.json() })
-    assert.deepEqual(Object.keys((await json(await call('GET', ROUTES.state))).body).sort(), ['characters', 'dsh', 'failures', 'ignored', 'lineup', 'pack', 'parked', 'providers', 'rankings', 'routes', 'tiers'])
+    assert.deepEqual(Object.keys((await json(await call('GET', ROUTES.state))).body).sort(), ['characters', 'dsh', 'failures', 'ignored', 'lineup', 'pack', 'parked', 'providers', 'rankings', 'routes', 'tiers', 'via'])
     // the provider a character's lineup goes through
     assert.deepEqual((await json(await call('POST', ROUTES.route, { body: { character: 'gpt', provider: 'openrouter' } }))).body.routes, { gpt: 'openrouter' })
     assert.deepEqual((await json(await call('POST', ROUTES.route, { body: { character: 'gpt', provider: 'openai' } }))).body.routes, {}) // her own again
     assert.equal((await call('POST', ROUTES.route, { body: { character: 'nobody', provider: 'openrouter' } })).status, 400)
     assert.equal((await call('POST', ROUTES.route, { body: { character: 'kimi', provider: 'Not A Route' } })).status, 400)
+    // the way chosen to a model DSH reaches several ways: kept (in roster.json too), and taken back with null
+    assert.deepEqual((await json(await call('POST', ROUTES.via, { body: { model: 'claude-opus-5-5', provider: 'anthropic' } }))).body.via, { 'claude-opus-5-5': 'anthropic' })
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'roster.json'))).via, { 'claude-opus-5-5': 'anthropic' })
+    assert.deepEqual(createRoster(folder).state().via, { 'claude-opus-5-5': 'anthropic' })
+    assert.deepEqual((await json(await call('POST', ROUTES.via, { body: { model: 'claude-opus-5-5', provider: null } }))).body.via, {})
+    assert.equal((await call('POST', ROUTES.via, { body: { model: 'Claude Opus', provider: 'anthropic' } })).status, 400)
+    assert.equal((await call('POST', ROUTES.via, { body: { model: 'claude-opus-5-5', provider: 'Not A Route' } })).status, 400)
     const resolved = await json(await call('POST', ROUTES.resolve, { body: { models: [{ provider: 'openai', id: 'gpt-6.1-sol' }] } }))
     assert.equal(resolved.body.models[0].art, 'gpt/high.webp')
     assert.equal(resolved.body.models[0].aa.rank > 0, true)

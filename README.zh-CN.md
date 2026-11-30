@@ -37,7 +37,7 @@ dsh plugin --profile web add github:RustColeone/dsh-llm-roster
 
 名册默认打开**可用**：你现在能用的模型。**全部**显示所有角色，以及每个角色需要什么；某个服务商的筛选标签则只显示它的模型。
 
-你可以按服务商、排名或发布日期排序。按服务商排序时，每个服务商名字一行（▸ DeepSeek ───）排在它的卡片前。**按服务商分组**会把这些分组行关掉或重新打开，名册会在当前浏览器中记住你的选择。DeepSeek 账号和她的 API 密钥在那里算作同一个服务商：每个 DeepSeek 模型只有一张卡，通过其中一个使用，卡上会标明是哪一个。服务商的筛选标签带有一个小把手：把它拖到其他筛选标签之间（或在它上面按 Alt+← →），它的卡片和分组行也会跟着过去，顺序保存在这个浏览器中。按发布日期排序时，最新的排在前面，每张卡都会显示日期。模型的发布日期按以下顺序确定：
+你可以按服务商、排名或发布日期排序。按服务商排序时，每个服务商名字一行（▸ DeepSeek ───）排在它的卡片前。**按服务商分组**会把这些分组行关掉或重新打开，名册会在当前浏览器中记住你的选择。DeepSeek 账号和她的 API 密钥在那里算作同一个服务商：每个 DeepSeek 模型只有一张卡，通过其中一个使用，卡上会标明是哪一个（和任何能通过多种方式使用的模型一样，[见下文](#一个模型多种方式)）。服务商的筛选标签带有一个小把手：把它拖到其他筛选标签之间（或在它上面按 Alt+← →），它的卡片和分组行也会跟着过去，顺序保存在这个浏览器中。按发布日期排序时，最新的排在前面，每张卡都会显示日期。模型的发布日期按以下顺序确定：
 
 1. 如果 Artificial Analysis 测评了该模型，用他们的日期。
 2. OpenRouter 上架该模型的那天，无论你通过哪个服务商使用它（Volcengine 的 `doubao-seed-2-1-turbo-260628` 会使用 OpenRouter 上 Seed 2.1 Turbo 的日期）。
@@ -288,6 +288,18 @@ knights/
 
 为 DSH 添加模型的插件（例如 Claude Code、Codex 这样的外部运行时，或者用订阅代替 API 密钥），会把模型加进 DSH 模型选择器所用的同一个模型目录，所以它们在名册里也是卡片，归在它们自己的服务商下，选中一张就和在 DSH 选择器里选一样会被使用。它们的服务商不是 API 密钥服务商，所以“模型与密钥”不会去管它：带来它的插件有自己的登录方式。
 
+### 一个模型，多种方式
+
+当 DSH 能通过不止一种方式使用同一个模型时（你的 Claude 订阅和 Anthropic API 密钥、你的 ChatGPT 套餐和 OpenAI 密钥、还有 OpenRouter，或者 DeepSeek 账号和她的密钥），名册只显示一张卡。卡片页面有一个**使用方式**选项，列出每种方式并标明类别：`Claude (subscription) · 自己的登录`、`anthropic · API 密钥`。卡片按以下顺序决定走哪种方式：
+
+1. 当前会话正在用的方式；
+2. 否则是你上次在它页面上选的方式（为这个模型记在 `roster.json` 中）；
+3. 否则无需密钥的方式（账号、订阅、CLI 的登录）优先于 API 密钥。
+
+所以订阅额度用完时，打开这个模型的卡片，在**使用方式**里选 API 密钥，再点**使用这个模型**。你的选择会一直保留，直到你再次选择。如果最近一次通过某种方式的调用因为额度用完而失败（配额、余额或使用上限），卡片页面会在**使用方式**下提示。名册从不自己切换方式。
+
+要有 API 密钥可切换，先在**模型与密钥**里添加服务商（添加服务商…、它的密钥，再把模型放进“已使用”）。服务商的筛选标签仍会显示它提供的每个模型（通过它使用），即使那张卡平时走的是另一种方式。
+
 这样的模型是谁：和任何模型一样，先看它的 ID（`claude-opus-5-5`、`gpt-6.1-sol`、Trae 的 `DeepSeek-V4-Pro`）。ID 认不出是谁时，看它的服务商路由名里的品牌词，按整词匹配（[`plugin/models.json`](plugin/models.json) 的 `brands`）：dsh-external-agents 的 `claude-code-cli` 提供 `opus`、`sonnet`、`haiku`，它们就是 Claude，层级按词判断。新插件不需要在这里写代码：以品牌命名的路由已经有角色了；路由名里没有品牌词时，可以把它的词加进 `brands`。
 
 ### 给其他插件
@@ -325,7 +337,7 @@ knights/
 
 | 文件 | 保存内容 |
 | --- | --- |
-| `roster.json` | 当前使用的立绘包、每个角色经哪个服务商使用、你通过“全部忽略”搁置的服务商（按它们在 DSH 设置中的原样）、已添加过一次的名册自带立绘包，以及你指定的 Artificial Analysis 密钥变量（如果有） |
+| `roster.json` | 当前使用的立绘包、每个角色经哪个服务商使用、你为可通过多种方式使用的模型选的方式、你通过“全部忽略”搁置的服务商（按它们在 DSH 设置中的原样）、已添加过一次的名册自带立绘包，以及你指定的 Artificial Analysis 密钥变量（如果有） |
 | `packs/<name>/` | 你的立绘包，每个立绘包都是一个文件夹（`pack.json` 和图片文件夹），按你得到它们时的样子保存：名册自带的、新建空白立绘包，以及你导入或拉取的 |
 | `changes/<name>/` | 你对某个立绘包的改动：你为模型选择的图片（一个只含 `models` 的 `pack.json`）以及你上传的图片 |
 | `aa.json` | 排行数据（重新拉取后） |
@@ -373,6 +385,7 @@ knights/
 | `POST /api/llm-roster.settings` | `{aaKeyEnv: '<variable>' \| null}`：你的 Artificial Analysis 密钥在哪里 |
 | `POST /api/llm-roster.park` / `unpark` | `{provider, ns, path, profile}` / `{provider}`：通过“全部忽略”搁置的服务商，以及放回 |
 | `POST /api/llm-roster.route` | `{character, provider \| null}`：角色阵容使用的服务商 |
+| `POST /api/llm-roster.via` | `{model, provider \| null}`：可通过多种方式使用的模型走哪种方式（`model` 为跨服务商匹配的名字：`claude-opus-5-5`、`gpt-5-4`） |
 | `GET /api/llm-roster.image` | `?art=<folder>/<file>`（当前使用的立绘包中的图片，如 `deepseek/high.webp`；`&pack=<id>` 用于另一个立绘包）；`&size=thumb` 取它的缩略图 |
 | `GET /api/llm-roster.packs` | 你拥有的立绘包、正在使用的立绘包，以及名册自带的立绘包 |
 | `POST /api/llm-roster.packs` | `{use: id}`、`{create: name}`、`{remove: id}`、`{discard: id}`（放弃你对它的改动）、`{fetch: '<GitHub or .zip link>'}`, 或 `{add: 'academy' \| '<file>'}`，用于名册自带的立绘包 |

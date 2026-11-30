@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
     const API = {
       state: 'api/llm-roster.state', resolve: 'api/llm-roster.resolve', pick: 'api/llm-roster.pick',
       upload: 'api/llm-roster.upload', forget: 'api/llm-roster.forget', settings: 'api/llm-roster.settings',
-      park: 'api/llm-roster.park', unpark: 'api/llm-roster.unpark', route: 'api/llm-roster.route', image: 'api/llm-roster.image',
+      park: 'api/llm-roster.park', unpark: 'api/llm-roster.unpark', route: 'api/llm-roster.route', via: 'api/llm-roster.via', image: 'api/llm-roster.image',
       rankings: 'api/llm-roster.rankings', check: 'api/llm-roster.check', balance: 'api/llm-roster.balance', usage: 'api/llm-roster.usage', stars: 'api/llm-roster.stars',
       live: 'api/llm-roster.live', released: 'api/llm-roster.released', packs: 'api/llm-roster.packs', failures: 'api/llm-roster.failures',
       packImport: 'api/llm-roster.pack-import', packExport: 'api/llm-roster.pack-export'
@@ -50,7 +50,6 @@ window.__ModuleLoader__.load({
     const STATUS_ORDER = { ready: 0, unused: 1, checking: 2, error: 3, rejected: 4, nokey: 5, absent: 6 }
     const ACCOUNT = 'deepseek-account'
     const COMPATIBLE = '#openai-compatible' // the choice of a new OpenAI-compatible endpoint, among the providers
-    const DEEPSEEK_ROUTES = [ACCOUNT, 'deepseek-official'] // one model reached two ways: one card
 
     const EN = {
       'avatar.title': 'Roster: {model}',
@@ -141,6 +140,10 @@ window.__ModuleLoader__.load({
       'page.route': 'Through',
       'page.routeAccount': 'DeepSeek account (no key)',
       'page.routeKey': 'DeepSeek API key',
+      'page.routeApiKey': '{provider} · API key',
+      'page.routePlugin': '{provider} · its own sign-in',
+      'page.routeHint': 'The ways DSH reaches this model: an account or subscription signed in through its plugin, or an API key. The one you choose is kept for this model.',
+      'page.routeOut': 'This way ran out lately ({why}): another way may still have usage.',
       'add.title': 'Add a model',
       'add.intro': 'A model the roster\'s lineup does not have: it joins the provider\'s Used models, so DSH\'s picker offers it too.',
       'add.provider': 'Provider',
@@ -530,6 +533,10 @@ window.__ModuleLoader__.load({
       'page.route': '使用方式',
       'page.routeAccount': 'DeepSeek 账号（无需密钥）',
       'page.routeKey': 'DeepSeek API 密钥',
+      'page.routeApiKey': '{provider} · API 密钥',
+      'page.routePlugin': '{provider} · 自己的登录',
+      'page.routeHint': 'DSH 使用这个模型的方式：经插件登录的账号或订阅，或 API 密钥。你选的方式会为这个模型记住。',
+      'page.routeOut': '这种方式最近用完了（{why}）：其他方式可能还有额度。',
       'add.title': '添加模型',
       'add.intro': '添加名册阵容里没有的模型：它会加入该服务商「使用中」的模型，DSH 的模型选择器里也会出现。',
       'add.provider': '服务商',
@@ -1098,6 +1105,29 @@ window.__ModuleLoader__.load({
     /** The one of a provider's `ids` that is the lineup's `model`: the same name, else its newest build. */
     const matchOf = (ids, model) => ids.find(id => slugOf(id) === slugOf(model)) ??
       ids.filter(id => sameModel(id, model)).sort().at(-1)
+    /** DSH's models as cards: one a model, however many ways DSH reaches it (its `routes`, when more than one: an account
+     * or a subscription through the plugin that brings it, an API key, OpenRouter, an endpoint of yours). A card goes
+     * the way the session uses, else the one you chose for that model (`via`, by its `slugOf`), else a way of no key
+     * before a key (`keyed(provider)`: an API-key provider), as DSH lists them. */
+    const mergeWays = (models, { current = null, via = {}, keyed = () => true } = {}) => {
+      const cards = [], byModel = new Map()
+      for (const card of models) {
+        const found = byModel.get(slugOf(card.id))
+        if (found && !found.routes.some(route => route.provider === card.provider)) { found.routes.push(card); continue }
+        const entry = { ...card, routes: [card] }
+        if (!found) byModel.set(slugOf(card.id), entry)
+        cards.push(entry)
+      }
+      const kind = route => (keyed(route.provider) ? 1 : 0)
+      for (const entry of cards) {
+        if (entry.routes.length < 2) { delete entry.routes; continue }
+        const way = entry.routes.find(route => current?.provider === route.provider && current?.model === route.id) ??
+          entry.routes.find(route => route.provider === via[slugOf(route.id)]) ??
+          [...entry.routes].sort((one, other) => kind(one) - kind(other))[0]
+        Object.assign(entry, { provider: way.provider, providerName: way.providerName, id: way.id, name: way.name })
+      }
+      return cards
+    }
     // Release dates of the models in the page's lists, as the server gives them: Artificial Analysis's, else
     // OpenRouter's, else the date in the id, else the day the model was first seen (`seen`, an estimate it keeps).
     const datesById = new Map() // id → { date, seen }
@@ -1195,24 +1225,15 @@ window.__ModuleLoader__.load({
         const big = new Set((snapshot.groups ?? []).filter(group => (group.models?.length ?? 0) > 40 &&
           !providerInfo(providers, group.id).used).map(group => group.id))
         const hidden = {}
-        // DeepSeek's account and its API key reach the same models: one card each, through the account unless the session
-        // already uses the key (its page chooses)
-        const merged = [], deepseek = new Map()
+        // a model DSH reaches several ways (DeepSeek's account and its key; a subscription and an API key; OpenRouter):
+        // one card, the way its page chooses
+        const listed = []
         for (const model of catalog) {
-          const card = { ...model, source: 'catalog' }
           const leftOut = ignoredByDefault(state, model.id) && !(providerInfo(providers, model.provider).used ?? []).some(used => modelId(used) === model.id)
           if (leftOut || (big.has(model.provider) && !formsOf(model.id).some(form => known.has(form)))) { hidden[model.provider] = (hidden[model.provider] ?? 0) + 1; continue }
-          if (!DEEPSEEK_ROUTES.includes(model.provider)) { merged.push(card); continue }
-          const found = deepseek.get(bare(model.id))
-          if (found) { found.routes.push(card); continue }
-          const entry = { ...card, routes: [card] }
-          deepseek.set(bare(model.id), entry); merged.push(entry)
+          listed.push({ ...model, source: 'catalog' })
         }
-        for (const entry of deepseek.values()) {
-          const preferred = entry.routes.find(route => current?.provider === route.provider && current?.model === route.id) ??
-            entry.routes.find(route => route.provider === ACCOUNT) ?? entry.routes[0]
-          Object.assign(entry, { provider: preferred.provider, providerName: preferred.providerName, id: preferred.id, name: preferred.name })
-        }
+        const merged = mergeWays(listed, { current, via: state?.via ?? {}, keyed: provider => keyedProvider(providers, provider) })
         // the lineup models DSH does not offer yet, each through the provider its character goes through: her own, or
         // OpenRouter or an endpoint of yours, where it is matched by name among the models that provider offers
         const have = new Set(catalog.flatMap(model => formsOf(model.id)))
@@ -1232,7 +1253,7 @@ window.__ModuleLoader__.load({
           lineup.push({ ...card, providerName: providerName(via, snapshot, providers) })
         }
         return { cards: [...merged, ...lineup], hidden }
-      }, [catalog, state?.lineup, state?.ignored, providers, current?.provider, current?.model, JSON.stringify(routes), routeModels])
+      }, [catalog, state?.lineup, state?.ignored, providers, current?.provider, current?.model, JSON.stringify(routes), JSON.stringify(state?.via ?? {}), routeModels])
       // the models of the providers characters go through, and once each, whether the keys work
       const through = [...new Set(Object.values(routes))]
       useEffect(() => {
@@ -1240,8 +1261,8 @@ window.__ModuleLoader__.load({
         for (const provider of through) if (!shared.routeModels[provider]) loadRouteModels(remote, provider).catch(() => {})
       }, [through.join(), Boolean(state), Boolean(providers)])
       const offered = state?.providers ?? {}
-      const toCheck = [...new Set(cards.filter(card => card.provider !== ACCOUNT && (card.source === 'lineup' || offered[card.provider]))
-        .map(card => card.provider))]
+      const toCheck = [...new Set(cards.flatMap(card => card.routes ?? [card])
+        .filter(card => card.provider !== ACCOUNT && (card.source === 'lineup' || offered[card.provider])).map(card => card.provider))]
       useEffect(() => {
         if (!state || (remote && !providers)) return
         for (const provider of toCheck) {
@@ -1255,8 +1276,18 @@ window.__ModuleLoader__.load({
         if (card.pendingRoute || !found?.status) return 'checking'
         return { missing: 'nokey', rejected: 'rejected', error: 'error' }[found.status] ?? 'unused'
       }
-      return { snapshot, state, providers, catalog, hidden, cards: cards.map(card => ({ ...card, status: statusOf(card) })) }
+      return { snapshot, state, providers, catalog, hidden, cards: cards.map(card => ({ ...card, status: statusOf(card),
+        ...(card.routes ? { routes: card.routes.map(route => ({ ...route, status: statusOf(route) })) } : {}) })) }
     }
+    /** Whether DSH reaches a provider with an API key (one of Models & keys' providers), not an account or a plugin's own
+     * sign-in (a subscription, a CLI's login). Until the providers are read, every one but DeepSeek's account. */
+    const keyedProvider = (providers, provider) => provider !== ACCOUNT && (!providers || Boolean(providerInfo(providers, provider).entry))
+    /** A way to a model, as its page names it: DeepSeek's account or key, or a provider and how it signs in. */
+    const wayName = (route, providers, t) => route.provider === ACCOUNT ? t('page.routeAccount')
+      : route.provider === 'deepseek-official' ? t('page.routeKey')
+        : t(keyedProvider(providers, route.provider) ? 'page.routeApiKey' : 'page.routePlugin', { provider: route.providerName })
+    /** Failures that say a way has run out (its usage, quota or balance), where another way may still have some. */
+    const OUT = new Set(['QUOTA', 'ACCOUNT_QUOTA', 'RATE_LIMIT'])
 
     // ---- pieces ----
     function Face ({ face, label, size = 26, className = '' }) {
@@ -1378,12 +1409,14 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = useState(null)
       const current = snapshot.pending ?? snapshot.current
       // a provider's cards, to filter and line up by; DeepSeek's account and its API key are one (a model of hers is one
-      // card, through the one or the other: its card says which)
+      // card, through the one or the other: its card says which). A model reached several ways is one card, lined up
+      // under the way it goes, and found under each of its ways' providers.
       const deepseekName = (found => found === 'deepseek-official' ? 'DeepSeek' : found)(providerName('deepseek-official', snapshot, configured))
       const groupOf = card => card.provider === ACCOUNT ? 'deepseek-official' : card.provider
       // the providers as their cards come, in the order you dragged them to (one you have not placed: after, as it comes)
       const placed = new Map(chosen.order.map((id, index) => [id, index]))
-      const providers = [...new Map(cards.map(card => [groupOf(card), groupOf(card) === 'deepseek-official' ? deepseekName : card.providerName])).entries()]
+      const providers = [...new Map(cards.flatMap(card => card.routes ?? [card])
+        .map(card => [groupOf(card), groupOf(card) === 'deepseek-official' ? deepseekName : card.providerName])).entries()]
         .map((entry, index) => [entry, placed.get(entry[0]) ?? chosen.order.length + index]).sort((one, other) => one[1] - other[1]).map(([entry]) => entry)
       const nameOf = new Map(providers)
       const latest = useRef(providers)
@@ -1499,7 +1532,13 @@ window.__ModuleLoader__.load({
       // (a provider chosen before that has no cards now: Available)
       const filter = ['all', 'available'].includes(chosen.filter) || providers.some(([id]) => id === chosen.filter) ? chosen.filter : 'available'
 
-      const shown = cards.filter(card => filter === 'all' || (filter === 'available' ? card.status === 'ready' : groupOf(card) === filter))
+      // (a provider's own: a model it serves, through it, though its card goes another way)
+      const shown = cards.flatMap(card => {
+        if (filter === 'all' || groupOf(card) === filter) return [card]
+        if (filter === 'available') return card.status === 'ready' ? [card] : []
+        const way = card.routes?.find(route => groupOf(route) === filter)
+        return way ? [{ ...card, ...way, routes: card.routes }] : []
+      })
       const strength = card => [RARITY[rarityOf(lookup(card), state)] ?? 0, lookup(card)?.aa?.intelligence ?? -1]
       if (sort === 'rank') {
         shown.sort((one, other) => (STATUS_ORDER[one.status] > 0) - (STATUS_ORDER[other.status] > 0) ||
@@ -1885,11 +1924,20 @@ window.__ModuleLoader__.load({
       const listed = (initial.lineupId && cards.find(item => item.lineupId === initial.lineupId)) ??
         cards.find(item => (item.routes ?? [item]).some(route => route.provider === initial.provider && route.id === initial.id)) ??
         (initial.lineupId ? cards.find(item => sameModel(item.id, initial.lineupId)) : undefined)
-      const [routeChoice, setRouteChoice] = useState(null)
-      const routes = listed?.routes ?? null
+      // (opened from a provider's cards: the way through it)
+      const [routeChoice, setRouteChoice] = useState(() => listed?.routes && listed.provider !== initial.provider ? initial.provider : null)
+      // (its ways in one order however DSH lists them: the ways of no key first)
+      const routes = listed?.routes ? [...listed.routes].sort((one, other) =>
+        keyedProvider(providers, one.provider) - keyedProvider(providers, other.provider)) : null
       const chosen = routes?.find(route => route.provider === routeChoice) ?? null
-      const card = chosen ? { ...listed, provider: chosen.provider, providerName: chosen.providerName, id: chosen.id, name: chosen.name }
+      const card = chosen ? { ...listed, provider: chosen.provider, providerName: chosen.providerName, id: chosen.id, name: chosen.name, status: chosen.status }
         : listed ?? initial
+      // a way chosen is kept for the model: its card goes that way from then on (unless the session uses another)
+      const chooseWay = route => {
+        setRouteChoice(route.provider)
+        post(API.via, { model: slugOf(route.id), provider: route.provider }).then(() => loadState()).catch(() => { /* for this visit only */ })
+      }
+      const outOf = routes?.length > 1 ? failuresOf(state, card.provider, card.id).find(found => OUT.has(found.code)) : null
       const lookup = useResolved([card])
       const found = lookup(card)
       const [preview, setPreview] = useState(null)
@@ -1962,8 +2010,10 @@ window.__ModuleLoader__.load({
             routes?.length > 1 ? h('div', { className: 'lr-field' },
               h('span', { className: 'lr-label' }, t('page.route')),
               h('div', { className: 'lr-chips' }, routes.map(route => h('button', { key: route.provider, type: 'button',
-                className: `lr-chip${route.provider === card.provider ? ' lr-on' : ''}`, onClick: () => setRouteChoice(route.provider) },
-              route.provider === ACCOUNT ? t('page.routeAccount') : t('page.routeKey'))))) : null,
+                className: `lr-chip${route.provider === card.provider ? ' lr-on' : ''}`, 'aria-pressed': route.provider === card.provider,
+                onClick: () => chooseWay(route) }, wayName(route, providers, t)))),
+              h('span', { className: 'lr-dim' }, t('page.routeHint')),
+              outOf ? h('div', { className: 'lr-note' }, t('page.routeOut', { why: failureName(outOf.code, t) })) : null) : null,
             h('div', { className: 'lr-row' },
               h('button', { type: 'button', className: 'lr-button lr-primary lr-big', disabled: busy || !canUse || inSession, onClick: use },
                 card.status === 'unused' ? t('page.useAdd') : t('page.use')),
@@ -4220,7 +4270,7 @@ button.lr-pull:hover .lr-pull-front::before { box-shadow: inset 0 0 0 2px var(--
       })
     }
 
-    module.exports = { inject, apply, EN, ZH, format, deriveKeyRef, catalogOf, english, SUMMON, EQUIPMENT, summonPool, summonOutfits, summonCards, glowOf, zoomAt, fitView, insertion }
+    module.exports = { inject, apply, EN, ZH, format, deriveKeyRef, catalogOf, english, SUMMON, EQUIPMENT, summonPool, summonOutfits, summonCards, glowOf, zoomAt, fitView, insertion, mergeWays }
     return module.exports
   }
 })

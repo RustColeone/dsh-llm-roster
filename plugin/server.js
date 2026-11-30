@@ -62,7 +62,7 @@ import { CHARACTERS, IGNORED, lineup, MODELS, RARITY, releasedInLineup, Roster, 
 export const ROUTES = {
   state: '/api/llm-roster.state', resolve: '/api/llm-roster.resolve', pick: '/api/llm-roster.pick',
   upload: '/api/llm-roster.upload', forget: '/api/llm-roster.forget', settings: '/api/llm-roster.settings',
-  park: '/api/llm-roster.park', unpark: '/api/llm-roster.unpark', route: '/api/llm-roster.route', image: '/api/llm-roster.image',
+  park: '/api/llm-roster.park', unpark: '/api/llm-roster.unpark', route: '/api/llm-roster.route', via: '/api/llm-roster.via', image: '/api/llm-roster.image',
   rankings: '/api/llm-roster.rankings', check: '/api/llm-roster.check', balance: '/api/llm-roster.balance', usage: '/api/llm-roster.usage', stars: '/api/llm-roster.stars',
   live: '/api/llm-roster.live', released: '/api/llm-roster.released', packs: '/api/llm-roster.packs', failures: '/api/llm-roster.failures',
   packImport: '/api/llm-roster.pack-import', packExport: '/api/llm-roster.pack-export',
@@ -174,6 +174,7 @@ export function createRoster (folder, { sessionFacts, aliases = {}, aaKeyEnv, re
         art: roster.artOf(item.provider, item.id).art, face: roster.faceOf(item.provider, item.id), ...(onOpenRouter(item) ? {} : { listed: false }) })),
       parked: roster.data.parked,
       routes: roster.data.routes,
+      via: roster.data.via,
       // the models left out until you choose them (last generation's), by id or pattern
       ignored: IGNORED,
       rankings: { ...rankings.about, keys: aaKeys(), keyEnv: roster.data.settings.aaKeyEnv ?? null, released_as_of: released.as_of },
@@ -209,6 +210,7 @@ export function createRoster (folder, { sessionFacts, aliases = {}, aaKeyEnv, re
     park: (provider, about) => { roster.park(provider, about); return { parked: roster.data.parked } },
     unpark: provider => ({ kept: roster.unpark(provider), parked: roster.data.parked }),
     route: (character, provider) => { roster.route(character, provider); return { routes: roster.data.routes } },
+    via: (model, provider) => { roster.via(model, provider); return { via: roster.data.via } },
     image: query => roster.image(query),
     appearance,
     /** Who these agents are (facts, or `{ session }`), with their pictures' addresses. */
@@ -376,6 +378,10 @@ export function serve (connection, work) {
   route(ROUTES.route, ['POST'], async request => {
     const body = await json(request)
     return answer(work.route(String(body.character ?? ''), body.provider ?? null))
+  })
+  route(ROUTES.via, ['POST'], async request => {
+    const body = await json(request)
+    return answer(work.via(String(body.model ?? ''), body.provider ?? null))
   })
   route(ROUTES.forget, ['POST'], async request => {
     work.forget(String((await json(request)).file ?? ''))
